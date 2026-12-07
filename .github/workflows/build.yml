@@ -1,0 +1,2789 @@
+name: Build LowPoly 3D Racers v4 Pro APK (Android 4.2 - 17)
+
+on:
+  push:
+  workflow_dispatch:
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Set up JDK 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: 'temurin'
+          java-version: '17'
+
+      - name: Set up Gradle
+        uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '7.6.4'
+
+      - name: Generate LowPoly 3D Racers v4 Project (Android 4.2.2 - 17)
+        run: |
+          mkdir -p app/src/main/java/com/lowpoly/racers4
+          mkdir -p app/src/main/res/drawable
+
+          # === AUTO-ATTACH USER ICON (icon.png / icon.jpg in repo root) ===
+          USER_ICON=""
+          for f in icon.png icon.jpg icon.jpeg icon.webp ICON.png ICON.jpg; do
+            if [ -f "$f" ]; then
+              USER_ICON="$f"
+              break
+            fi
+          done
+
+          if [ -n "$USER_ICON" ]; then
+            if command -v convert >/dev/null 2>&1; then
+              convert "$USER_ICON" -resize 192x192^ -gravity center -extent 192x192 app/src/main/res/drawable/app_icon.png
+            else
+              EXT="${USER_ICON##*.}"
+              EXT_LOW=$(echo "$EXT" | tr '[:upper:]' '[:lower:]')
+              if [ "$EXT_LOW" = "jpeg" ]; then EXT_LOW="jpg"; fi
+              cp "$USER_ICON" "app/src/main/res/drawable/app_icon.$EXT_LOW"
+            fi
+          else
+            python3 - << 'PYEOF'
+          import struct, zlib
+          W, H = 192, 192
+          rows = []
+          for y in range(H):
+              row = bytearray([0])
+              for x in range(W):
+                  r, g, b = 216, 56, 68
+                  if 30 <= x <= 162 and 88 <= y <= 134:
+                      r, g, b = 246, 248, 252
+                  if 56 <= x <= 136 and 60 <= y <= 90:
+                      r, g, b = 34, 40, 52
+                  if ((x - 60)**2 + (y - 134)**2) <= 21**2 or ((x - 132)**2 + (y - 134)**2) <= 21**2:
+                      r, g, b = 22, 24, 30
+                  if ((x - 60)**2 + (y - 134)**2) <= 10**2 or ((x - 132)**2 + (y - 134)**2) <= 10**2:
+                      r, g, b = 186, 194, 206
+                  row.extend((r, g, b, 255))
+              rows.append(bytes(row))
+          raw = b"".join(rows)
+          def chunk(tag, data):
+              return struct.pack("!I", len(data)) + tag + data + struct.pack("!I", zlib.crc32(tag + data) & 0xFFFFFFFF)
+          png = b"\x89PNG\r\n\x1a\n"
+          png += chunk(b"IHDR", struct.pack("!IIBBBBB", W, H, 8, 6, 0, 0, 0))
+          png += chunk(b"IDAT", zlib.compress(raw, 9))
+          png += chunk(b"IEND", b"")
+          with open("app/src/main/res/drawable/app_icon.png", "wb") as out:
+              out.write(png)
+          PYEOF
+          fi
+
+          cat << 'EOF' > settings.gradle
+          pluginManagement {
+              repositories {
+                  google()
+                  mavenCentral()
+                  gradlePluginPortal()
+              }
+          }
+          dependencyResolutionManagement {
+              repositoriesMode.set(RepositoriesMode.FAIL_ON_PROJECT_REPOS)
+              repositories {
+                  google()
+                  mavenCentral()
+              }
+          }
+          rootProject.name = "LowPoly3DRacersV4"
+          include ':app'
+          EOF
+
+          cat << 'EOF' > build.gradle
+          plugins {
+              id 'com.android.application' version '7.4.2' apply false
+          }
+          EOF
+
+          cat << 'EOF' > app/build.gradle
+          plugins {
+              id 'com.android.application'
+          }
+          android {
+              namespace 'com.lowpoly.racers4'
+              compileSdk 34
+              defaultConfig {
+                  applicationId "com.lowpoly.racers4"
+                  minSdk 17
+                  targetSdk 34
+                  versionCode 4
+                  versionName "4.0-pro"
+              }
+              compileOptions {
+                  sourceCompatibility JavaVersion.VERSION_1_8
+                  targetCompatibility JavaVersion.VERSION_1_8
+              }
+              signingConfigs {
+                  debug {
+                      enableV1Signing true
+                      enableV2Signing true
+                  }
+              }
+              buildTypes {
+                  debug {
+                      signingConfig signingConfigs.debug
+                      minifyEnabled false
+                  }
+              }
+          }
+          EOF
+
+          cat << 'EOF' > app/src/main/AndroidManifest.xml
+          <?xml version="1.0" encoding="utf-8"?>
+          <manifest xmlns:android="http://schemas.android.com/apk/res/android">
+              <uses-feature android:glEsVersion="0x00020000" android:required="true" />
+              <uses-permission android:name="android.permission.INTERNET" />
+              <uses-permission android:name="android.permission.ACCESS_WIFI_STATE" />
+              <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
+
+              <application
+                  android:icon="@drawable/app_icon"
+                  android:label="LowPoly 3D v4"
+                  android:allowBackup="true"
+                  android:hardwareAccelerated="true"
+                  android:theme="@android:style/Theme.Holo.NoActionBar.Fullscreen">
+                  <activity
+                      android:name=".MainActivity"
+                      android:exported="true"
+                      android:screenOrientation="sensorLandscape">
+                      <intent-filter>
+                          <action android:name="android.intent.action.MAIN" />
+                          <category android:name="android.intent.category.LAUNCHER" />
+                      </intent-filter>
+                  </activity>
+              </application>
+          </manifest>
+          EOF
+
+          # === 1. CARSPEC.JAVA ===
+          cat << 'EOF' > app/src/main/java/com/lowpoly/racers4/CarSpec.java
+          package com.lowpoly.racers4;
+
+          public class CarSpec {
+              public final String name;
+              public final String role;
+              public final int badgeColor;
+              public final boolean darkText;
+
+              // Visual 0..100 stat bars in Garage
+              public final int statSpeed;
+              public final int statAccel;
+              public final int statHandling;
+              public final int statMass;
+
+              // Real driving & ramming physics parameters
+              public final float maxSpeed;      // world units/s
+              public final float boostSpeed;    // world units/s with NOS
+              public final float accel;         // units/s^2
+              public final float steerRate;     // rad/s
+              public final float mass;          // kg-scale weight for collisions (0.8 .. 1.6)
+
+              public CarSpec(String name, String role, int badgeColor, boolean darkText,
+                             int statSpeed, int statAccel, int statHandling, int statMass,
+                             float maxSpeed, float boostSpeed, float accel, float steerRate, float mass) {
+                  this.name = name;
+                  this.role = role;
+                  this.badgeColor = badgeColor;
+                  this.darkText = darkText;
+                  this.statSpeed = statSpeed;
+                  this.statAccel = statAccel;
+                  this.statHandling = statHandling;
+                  this.statMass = statMass;
+                  this.maxSpeed = maxSpeed;
+                  this.boostSpeed = boostSpeed;
+                  this.accel = accel;
+                  this.steerRate = steerRate;
+                  this.mass = mass;
+              }
+
+              public static final CarSpec[] ALL = {
+                  new CarSpec("White Countach", "Макс. скорость", 0xFFF0F2F6, true,
+                          98, 88, 84, 58,
+                          43.5f, 57.0f, 26.5f, 2.50f, 0.92f),
+                  new CarSpec("Orange Muscle", "Разгон и мощь", 0xFFF57622, false,
+                          88, 96, 74, 84,
+                          40.0f, 54.0f, 31.0f, 2.22f, 1.32f),
+                  new CarSpec("Red Hot Hatch", "Маневренность", 0xFFE02E32, false,
+                          76, 84, 98, 52,
+                          36.5f, 49.0f, 26.0f, 2.95f, 0.85f),
+                  new CarSpec("Olive Sedan", "Тяжёлый таран", 0xFF8A9E5C, false,
+                          74, 72, 78, 92,
+                          36.0f, 48.0f, 22.5f, 2.38f, 1.48f),
+                  new CarSpec("City Taxi", "Король тарана", 0xFFF5C828, true,
+                          80, 80, 82, 98,
+                          38.0f, 51.0f, 24.5f, 2.48f, 1.62f)
+              };
+
+              public static CarSpec get(int id) {
+                  if (id < 0 || id >= ALL.length) return ALL[0];
+                  return ALL[id];
+              }
+          }
+          EOF
+
+          # === 2. TRACKDATA.JAVA ===
+          cat << 'EOF' > app/src/main/java/com/lowpoly/racers4/TrackData.java
+          package com.lowpoly.racers4;
+
+          public class TrackData {
+              public static final String[] TRACK_NAMES = {
+                  "1. Овал (Speedway)",
+                  "2. Клубная (Club GP)",
+                  "3. Серпантин (Pro GP)"
+              };
+
+              public final int id;
+              public final float[] ptsX;
+              public final float[] ptsZ;
+              public final int count;
+              public final float roadHalfWidth = 7.6f;
+
+              private static final float[][][] CONTROL_POINTS = {
+                  {
+                      {-35, -60}, {35, -60}, {62, -35}, {62, 35},
+                      {35, 60}, {-35, 60}, {-62, 35}, {-62, -35}
+                  },
+                  {
+                      {-55, -55}, {10, -55}, {25, -35}, {20, -5},
+                      {58, 12}, {62, 52}, {15, 62}, {-48, 55}, {-62, 10}
+                  },
+                  {
+                      {-75, 55}, {55, 55}, {78, 32}, {50, 8},
+                      {12, 18}, {8, -8}, {68, -22}, {74, -52},
+                      {18, -66}, {-24, -40}, {-68, -42}, {-82, 8}
+                  }
+              };
+
+              public TrackData(int trackId) {
+                  this.id = Math.max(0, Math.min(2, trackId));
+                  float[][] cp = CONTROL_POINTS[this.id];
+                  int n = cp.length;
+                  int sub = 14;
+                  this.count = n * sub;
+                  this.ptsX = new float[count];
+                  this.ptsZ = new float[count];
+
+                  int idx = 0;
+                  for (int i = 0; i < n; i++) {
+                      float[] p0 = cp[(i - 1 + n) % n];
+                      float[] p1 = cp[i];
+                      float[] p2 = cp[(i + 1) % n];
+                      float[] p3 = cp[(i + 2) % n];
+                      for (int s = 0; s < sub; s++) {
+                          float t = (float) s / sub;
+                          ptsX[idx] = catmullRom(p0[0], p1[0], p2[0], p3[0], t);
+                          ptsZ[idx] = catmullRom(p0[1], p1[1], p2[1], p3[1], t);
+                          idx++;
+                      }
+                  }
+              }
+
+              private static float catmullRom(float p0, float p1, float p2, float p3, float t) {
+                  float t2 = t * t;
+                  float t3 = t2 * t;
+                  return 0.5f * ((2f * p1)
+                          + (-p0 + p2) * t
+                          + (2f * p0 - 5f * p1 + 4f * p2 - p3) * t2
+                          + (-p0 + 3f * p1 - 3f * p2 + p3) * t3);
+              }
+
+              public float getTangentX(int i) {
+                  int prev = (i - 1 + count) % count;
+                  int next = (i + 1) % count;
+                  float dx = ptsX[next] - ptsX[prev];
+                  float dz = ptsZ[next] - ptsZ[prev];
+                  float len = (float) Math.hypot(dx, dz);
+                  return len > 0.001f ? dx / len : 1f;
+              }
+
+              public float getTangentZ(int i) {
+                  int prev = (i - 1 + count) % count;
+                  int next = (i + 1) % count;
+                  float dx = ptsX[next] - ptsX[prev];
+                  float dz = ptsZ[next] - ptsZ[prev];
+                  float len = (float) Math.hypot(dx, dz);
+                  return len > 0.001f ? dz / len : 0f;
+              }
+
+              public int findNearestSegment(float x, float z) {
+                  int best = 0;
+                  float bestD2 = Float.MAX_VALUE;
+                  for (int i = 0; i < count; i++) {
+                      float dx = x - ptsX[i];
+                      float dz = z - ptsZ[i];
+                      float d2 = dx * dx + dz * dz;
+                      if (d2 < bestD2) {
+                          bestD2 = d2;
+                          best = i;
+                      }
+                  }
+                  return best;
+              }
+
+              public float distanceToCenter(float x, float z, int seg) {
+                  float dx = x - ptsX[seg];
+                  float dz = z - ptsZ[seg];
+                  return (float) Math.hypot(dx, dz);
+              }
+          }
+          EOF
+
+          # === 3. MESHBUILDER.JAVA ===
+          cat << 'EOF' > app/src/main/java/com/lowpoly/racers4/MeshBuilder.java
+          package com.lowpoly.racers4;
+
+          import java.nio.ByteBuffer;
+          import java.nio.ByteOrder;
+          import java.nio.FloatBuffer;
+          import java.util.ArrayList;
+
+          public class MeshBuilder {
+              private final ArrayList<Float> data = new ArrayList<Float>(4096);
+
+              public void addTri(float x1, float y1, float z1,
+                                 float x2, float y2, float z2,
+                                 float x3, float y3, float z3,
+                                 float r, float g, float b) {
+                  float ux = x2 - x1, uy = y2 - y1, uz = z2 - z1;
+                  float vx = x3 - x1, vy = y3 - y1, vz = z3 - z1;
+                  float nx = uy * vz - uz * vy;
+                  float ny = uz * vx - ux * vz;
+                  float nz = ux * vy - uy * vx;
+                  float len = (float) Math.sqrt(nx * nx + ny * ny + nz * nz);
+                  if (len > 0.0001f) { nx /= len; ny /= len; nz /= len; }
+                  else { nx = 0; ny = 1; nz = 0; }
+                  pushVert(x1, y1, z1, nx, ny, nz, r, g, b);
+                  pushVert(x2, y2, z2, nx, ny, nz, r, g, b);
+                  pushVert(x3, y3, z3, nx, ny, nz, r, g, b);
+              }
+
+              public void addQuad(float x1, float y1, float z1,
+                                  float x2, float y2, float z2,
+                                  float x3, float y3, float z3,
+                                  float x4, float y4, float z4,
+                                  float r, float g, float b) {
+                  addTri(x1, y1, z1, x2, y2, z2, x3, y3, z3, r, g, b);
+                  addTri(x1, y1, z1, x3, y3, z3, x4, y4, z4, r, g, b);
+              }
+
+              public void addBox(float cx, float cy, float cz, float sx, float sy, float sz, float r, float g, float b) {
+                  addFrustum(cx, cy - sy * 0.5f, cy + sy * 0.5f,
+                          cz - sz * 0.5f, cz + sz * 0.5f, sx * 0.5f,
+                          cz - sz * 0.5f, cz + sz * 0.5f, sx * 0.5f,
+                          r, g, b);
+              }
+
+              // Sculpted trapezoidal prism (sloped hoods, angled windshields, tapered cabins & fenders!)
+              public void addFrustum(float cx, float y0, float y1,
+                                     float z0Back, float z0Front, float hw0,
+                                     float z1Back, float z1Front, float hw1,
+                                     float r, float g, float b) {
+                  float bx0L = cx - hw0, bx0R = cx + hw0;
+                  float tx1L = cx - hw1, tx1R = cx + hw1;
+                  // Top
+                  addQuad(tx1L, y1, z1Back, tx1L, y1, z1Front, tx1R, y1, z1Front, tx1R, y1, z1Back, r, g, b);
+                  // Bottom
+                  addQuad(bx0L, y0, z0Front, bx0L, y0, z0Back, bx0R, y0, z0Back, bx0R, y0, z0Front, r * 0.55f, g * 0.55f, b * 0.55f);
+                  // Front (+Z)
+                  addQuad(bx0L, y0, z0Front, bx0R, y0, z0Front, tx1R, y1, z1Front, tx1L, y1, z1Front, r, g, b);
+                  // Back (-Z)
+                  addQuad(bx0R, y0, z0Back, bx0L, y0, z0Back, tx1L, y1, z1Back, tx1R, y1, z1Back, r, g, b);
+                  // Left (-X)
+                  addQuad(bx0L, y0, z0Back, bx0L, y0, z0Front, tx1L, y1, z1Front, tx1L, y1, z1Back, r, g, b);
+                  // Right (+X)
+                  addQuad(bx0R, y0, z0Front, bx0R, y0, z0Back, tx1R, y1, z1Back, tx1R, y1, z1Front, r, g, b);
+              }
+
+              // Real 10-sided low-poly 3D cylindrical wheel with rim & inner hub!
+              public void addWheel(float cx, float cy, float cz, float radius, float width,
+                                   float rimR, float rimG, float rimB, boolean whitewall) {
+                  int segs = 10;
+                  float xIn = cx - width * 0.5f;
+                  float xOut = cx + width * 0.5f;
+                  boolean rightSide = (cx > 0);
+                  float faceX = rightSide ? xOut : xIn;
+                  float hubDir = rightSide ? 0.02f : -0.02f;
+
+                  for (int i = 0; i < segs; i++) {
+                      double a0 = (2.0 * Math.PI * i) / segs;
+                      double a1 = (2.0 * Math.PI * (i + 1)) / segs;
+                      float c0 = (float) Math.cos(a0), s0 = (float) Math.sin(a0);
+                      float c1 = (float) Math.cos(a1), s1 = (float) Math.sin(a1);
+
+                      float y0 = cy + s0 * radius, z0 = cz + c0 * radius;
+                      float y1 = cy + s1 * radius, z1 = cz + c1 * radius;
+
+                      // Tire tread
+                      addQuad(xIn, y0, z0, xIn, y1, z1, xOut, y1, z1, xOut, y0, z0, 0.12f, 0.13f, 0.15f);
+                      // Tire sidewalls
+                      addTri(xOut, cy, cz, xOut, y1, z1, xOut, y0, z0, 0.16f, 0.17f, 0.20f);
+                      addTri(xIn, cy, cz, xIn, y0, z0, xIn, y1, z1, 0.16f, 0.17f, 0.20f);
+
+                      // Optional whitewall ring (Camaro Muscle!)
+                      if (whitewall) {
+                          float wr = radius * 0.74f;
+                          float fx = faceX + hubDir * 0.5f;
+                          if (rightSide) {
+                              addTri(fx, cy, cz, fx, cy + s1 * wr, cz + c1 * wr, fx, cy + s0 * wr, cz + c0 * wr, 0.92f, 0.93f, 0.95f);
+                          } else {
+                              addTri(fx, cy, cz, fx, cy + s0 * wr, cz + c0 * wr, fx, cy + s1 * wr, cz + c1 * wr, 0.92f, 0.93f, 0.95f);
+                          }
+                      }
+
+                      // Alloy rim disc
+                      float rr = radius * (whitewall ? 0.60f : 0.64f);
+                      float fx = faceX + hubDir;
+                      if (rightSide) {
+                          addTri(fx, cy, cz, fx, cy + s1 * rr, cz + c1 * rr, fx, cy + s0 * rr, cz + c0 * rr, rimR, rimG, rimB);
+                      } else {
+                          addTri(fx, cy, cz, fx, cy + s0 * rr, cz + c0 * rr, fx, cy + s1 * rr, cz + c1 * rr, rimR, rimG, rimB);
+                      }
+
+                      // Center hub cap
+                      float hr = radius * 0.28f;
+                      float fx2 = faceX + hubDir * 1.6f;
+                      if (rightSide) {
+                          addTri(fx2, cy, cz, fx2, cy + s1 * hr, cz + c1 * hr, fx2, cy + s0 * hr, cz + c0 * hr, rimR * 0.7f, rimG * 0.7f, rimB * 0.7f);
+                      } else {
+                          addTri(fx2, cy, cz, fx2, cy + s0 * hr, cz + c0 * hr, fx2, cy + s1 * hr, cz + c1 * hr, rimR * 0.7f, rimG * 0.7f, rimB * 0.7f);
+                      }
+                  }
+              }
+
+              private void pushVert(float x, float y, float z, float nx, float ny, float nz, float r, float g, float b) {
+                  data.add(x); data.add(y); data.add(z);
+                  data.add(nx); data.add(ny); data.add(nz);
+                  data.add(r); data.add(g); data.add(b);
+              }
+
+              public int getVertexCount() { return data.size() / 9; }
+
+              public FloatBuffer toBuffer() {
+                  float[] arr = new float[data.size()];
+                  for (int i = 0; i < arr.length; i++) arr[i] = data.get(i);
+                  ByteBuffer bb = ByteBuffer.allocateDirect(arr.length * 4);
+                  bb.order(ByteOrder.nativeOrder());
+                  FloatBuffer fb = bb.asFloatBuffer();
+                  fb.put(arr);
+                  fb.position(0);
+                  return fb;
+              }
+
+              // === 5 DETAILED LOW-POLY CARS MATCHING THE REFERENCE PHOTOS ===
+              public static MeshBuilder buildCarMesh(int carId) {
+                  MeshBuilder mb = new MeshBuilder();
+
+                  if (carId == 0) {
+                      // 0. WHITE LAMBORGHINI COUNTACH SUPERCAR (Ref 66169)
+                      float r = 0.94f, g = 0.95f, b = 0.97f;
+                      // Lower angular body skirt
+                      mb.addFrustum(0f, 0.22f, 0.56f, -2.18f, 2.25f, 1.06f, -2.12f, 2.15f, 1.04f, r, g, b);
+                      // Sloped sharp wedge nose
+                      mb.addFrustum(0f, 0.54f, 0.76f, 0.55f, 2.15f, 1.02f, 0.55f, 1.15f, 0.94f, r, g, b);
+                      // Rear engine deck haunches
+                      mb.addFrustum(0f, 0.56f, 0.86f, -2.12f, -0.55f, 1.04f, -1.96f, -0.55f, 0.94f, r, g, b);
+                      // Low raked cabin greenhouse (dark glass)
+                      mb.addFrustum(0f, 0.74f, 1.08f, -1.25f, 0.95f, 0.86f, -0.82f, 0.15f, 0.68f, 0.14f, 0.16f, 0.21f);
+                      // White roof panel
+                      mb.addFrustum(0f, 1.06f, 1.11f, -0.82f, 0.14f, 0.67f, -0.78f, 0.10f, 0.64f, r, g, b);
+                      // Signature black rear engine scoop / louvers
+                      mb.addFrustum(0f, 0.85f, 1.02f, -1.85f, -0.82f, 0.62f, -1.65f, -0.82f, 0.46f, 0.14f, 0.15f, 0.18f);
+                      // Side triangular NACA air intakes
+                      mb.addBox(-1.05f, 0.56f, -0.75f, 0.06f, 0.26f, 0.75f, 0.12f, 0.13f, 0.16f);
+                      mb.addBox(1.05f, 0.56f, -0.75f, 0.06f, 0.26f, 0.75f, 0.12f, 0.13f, 0.16f);
+                      // Front dark chin intakes + pop-up headlight recesses
+                      mb.addBox(-0.62f, 0.34f, 2.22f, 0.48f, 0.16f, 0.10f, 0.12f, 0.13f, 0.16f);
+                      mb.addBox(0.62f, 0.34f, 2.22f, 0.48f, 0.16f, 0.10f, 0.12f, 0.13f, 0.16f);
+                      mb.addBox(-0.66f, 0.62f, 1.65f, 0.38f, 0.08f, 0.38f, 0.18f, 0.20f, 0.24f);
+                      mb.addBox(0.66f, 0.62f, 1.65f, 0.38f, 0.08f, 0.38f, 0.18f, 0.20f, 0.24f);
+                      // Side mirrors
+                      mb.addBox(-0.98f, 0.84f, 0.25f, 0.22f, 0.14f, 0.14f, 0.16f, 0.18f, 0.22f);
+                      mb.addBox(0.98f, 0.84f, 0.25f, 0.22f, 0.14f, 0.14f, 0.16f, 0.18f, 0.22f);
+                      // Rear taillights + diffuser
+                      mb.addBox(-0.68f, 0.66f, -2.14f, 0.46f, 0.16f, 0.08f, 0.95f, 0.14f, 0.18f);
+                      mb.addBox(0.68f, 0.66f, -2.14f, 0.46f, 0.16f, 0.08f, 0.95f, 0.14f, 0.18f);
+                      mb.addBox(0f, 0.30f, -2.18f, 1.75f, 0.20f, 0.12f, 0.12f, 0.13f, 0.16f);
+                      // Deep matte-black supercar wheels
+                      mb.addWheel(-0.98f, 0.38f, 1.38f, 0.38f, 0.36f, 0.24f, 0.26f, 0.30f, false);
+                      mb.addWheel(0.98f, 0.38f, 1.38f, 0.38f, 0.36f, 0.24f, 0.26f, 0.30f, false);
+                      mb.addWheel(-1.02f, 0.41f, -1.35f, 0.41f, 0.42f, 0.24f, 0.26f, 0.30f, false);
+                      mb.addWheel(1.02f, 0.41f, -1.35f, 0.41f, 0.42f, 0.24f, 0.26f, 0.30f, false);
+
+                  } else if (carId == 1) {
+                      // 1. ORANGE CAMARO MUSCLE CAR w/ TWIN WHITE STRIPES (Ref 66170)
+                      float r = 0.96f, g = 0.46f, b = 0.14f;
+                      // Sculpted lower body & beltline
+                      mb.addFrustum(0f, 0.24f, 0.56f, -2.22f, 2.26f, 0.98f, -2.20f, 2.24f, 1.00f, r, g, b);
+                      mb.addFrustum(0f, 0.56f, 0.80f, -2.18f, 2.22f, 1.00f, -2.12f, 2.15f, 0.94f, r, g, b);
+                      // Sloped fastback cabin glass
+                      mb.addFrustum(0f, 0.78f, 1.24f, -1.28f, 0.72f, 0.88f, -0.88f, 0.22f, 0.74f, 0.14f, 0.16f, 0.20f);
+                      // Orange roof
+                      mb.addFrustum(0f, 1.22f, 1.28f, -0.88f, 0.22f, 0.74f, -0.84f, 0.18f, 0.72f, r, g, b);
+                      // Twin white racing stripes on hood & trunk!
+                      mb.addBox(-0.26f, 0.81f, 1.44f, 0.22f, 0.03f, 1.42f, 0.97f, 0.97f, 0.98f);
+                      mb.addBox(0.26f, 0.81f, 1.44f, 0.22f, 0.03f, 1.42f, 0.97f, 0.97f, 0.98f);
+                      mb.addBox(-0.26f, 0.81f, -1.72f, 0.22f, 0.03f, 0.86f, 0.97f, 0.97f, 0.98f);
+                      mb.addBox(0.26f, 0.81f, -1.72f, 0.22f, 0.03f, 0.86f, 0.97f, 0.97f, 0.98f);
+                      // Rear ducktail lip spoiler
+                      mb.addFrustum(0f, 0.78f, 0.96f, -2.16f, -1.96f, 0.92f, -2.24f, -2.08f, 0.90f, r, g, b);
+                      // Recessed front black grille + chrome round headlights + chrome bumpers
+                      mb.addBox(0f, 0.56f, 2.24f, 1.72f, 0.24f, 0.08f, 0.14f, 0.15f, 0.18f);
+                      mb.addBox(-0.68f, 0.56f, 2.27f, 0.26f, 0.22f, 0.06f, 0.98f, 0.98f, 0.94f);
+                      mb.addBox(0.68f, 0.56f, 2.27f, 0.26f, 0.22f, 0.06f, 0.98f, 0.98f, 0.94f);
+                      mb.addBox(0f, 0.36f, 2.28f, 1.98f, 0.12f, 0.14f, 0.82f, 0.84f, 0.88f); // Front chrome bumper
+                      mb.addBox(0f, 0.36f, -2.26f, 1.98f, 0.12f, 0.14f, 0.82f, 0.84f, 0.88f); // Rear chrome bumper
+                      // Rear triple taillights + twin exhaust pipes
+                      mb.addBox(-0.60f, 0.58f, -2.21f, 0.54f, 0.16f, 0.06f, 0.90f, 0.16f, 0.18f);
+                      mb.addBox(0.60f, 0.58f, -2.21f, 0.54f, 0.16f, 0.06f, 0.90f, 0.16f, 0.18f);
+                      mb.addBox(-0.52f, 0.24f, -2.28f, 0.12f, 0.10f, 0.22f, 0.65f, 0.68f, 0.72f);
+                      mb.addBox(0.52f, 0.24f, -2.28f, 0.12f, 0.10f, 0.22f, 0.65f, 0.68f, 0.72f);
+                      // Chrome side mirrors
+                      mb.addBox(-0.98f, 0.86f, 0.32f, 0.18f, 0.12f, 0.12f, 0.85f, 0.87f, 0.90f);
+                      mb.addBox(0.98f, 0.86f, 0.32f, 0.18f, 0.12f, 0.12f, 0.85f, 0.87f, 0.90f);
+                      // Whitewall muscle wheels!
+                      mb.addWheel(-0.96f, 0.38f, 1.38f, 0.38f, 0.34f, 0.78f, 0.80f, 0.84f, true);
+                      mb.addWheel(0.96f, 0.38f, 1.38f, 0.38f, 0.34f, 0.78f, 0.80f, 0.84f, true);
+                      mb.addWheel(-0.98f, 0.40f, -1.36f, 0.40f, 0.38f, 0.78f, 0.80f, 0.84f, true);
+                      mb.addWheel(0.98f, 0.40f, -1.36f, 0.40f, 0.38f, 0.78f, 0.80f, 0.84f, true);
+
+                  } else if (carId == 2) {
+                      // 2. RED BOXY HOT HATCHBACK (Ref 66171)
+                      float r = 0.88f, g = 0.16f, b = 0.18f;
+                      mb.addFrustum(0f, 0.24f, 0.76f, -1.86f, 1.92f, 0.94f, -1.82f, 1.88f, 0.90f, r, g, b);
+                      // Boxy hatchback greenhouse with slanted rear hatch!
+                      mb.addFrustum(0f, 0.74f, 1.32f, -1.78f, 0.76f, 0.86f, -1.32f, 0.24f, 0.74f, 0.12f, 0.13f, 0.16f);
+                      mb.addFrustum(0f, 1.30f, 1.36f, -1.34f, 0.24f, 0.74f, -1.30f, 0.20f, 0.72f, r, g, b);
+                      // Black front grille + 4 round rally headlights + orange turn signals
+                      mb.addBox(0f, 0.56f, 1.91f, 1.72f, 0.24f, 0.08f, 0.10f, 0.11f, 0.13f);
+                      mb.addBox(-0.68f, 0.56f, 1.95f, 0.18f, 0.18f, 0.04f, 0.94f, 0.95f, 0.96f);
+                      mb.addBox(-0.46f, 0.56f, 1.95f, 0.18f, 0.18f, 0.04f, 0.94f, 0.95f, 0.96f);
+                      mb.addBox(0.46f, 0.56f, 1.95f, 0.18f, 0.18f, 0.04f, 0.94f, 0.95f, 0.96f);
+                      mb.addBox(0.68f, 0.56f, 1.95f, 0.18f, 0.18f, 0.04f, 0.94f, 0.95f, 0.96f);
+                      mb.addBox(-0.72f, 0.34f, 1.93f, 0.24f, 0.10f, 0.08f, 0.96f, 0.56f, 0.10f);
+                      mb.addBox(0.72f, 0.34f, 1.93f, 0.24f, 0.10f, 0.08f, 0.96f, 0.56f, 0.10f);
+                      mb.addBox(0f, 0.34f, 1.93f, 1.10f, 0.12f, 0.08f, 0.12f, 0.13f, 0.15f);
+                      // Side mirrors + rear taillights
+                      mb.addBox(-0.92f, 0.84f, 0.45f, 0.18f, 0.12f, 0.12f, 0.12f, 0.13f, 0.16f);
+                      mb.addBox(0.92f, 0.84f, 0.45f, 0.18f, 0.12f, 0.12f, 0.12f, 0.13f, 0.16f);
+                      mb.addBox(-0.62f, 0.58f, -1.85f, 0.44f, 0.18f, 0.06f, 0.95f, 0.14f, 0.16f);
+                      mb.addBox(0.62f, 0.58f, -1.85f, 0.44f, 0.18f, 0.06f, 0.95f, 0.14f, 0.16f);
+                      // Silver turbine rally wheels
+                      mb.addWheel(-0.92f, 0.36f, 1.18f, 0.36f, 0.32f, 0.76f, 0.78f, 0.82f, false);
+                      mb.addWheel(0.92f, 0.36f, 1.18f, 0.36f, 0.32f, 0.76f, 0.78f, 0.82f, false);
+                      mb.addWheel(-0.92f, 0.36f, -1.16f, 0.36f, 0.32f, 0.76f, 0.78f, 0.82f, false);
+                      mb.addWheel(0.92f, 0.36f, -1.16f, 0.36f, 0.32f, 0.76f, 0.78f, 0.82f, false);
+
+                  } else {
+                      // 3. OLIVE CLASSIC SEDAN (Ref 66172) & 4. YELLOW CITY TAXI (Ref 66173)
+                      boolean isTaxi = (carId == 4);
+                      float r = isTaxi ? 0.96f : 0.54f;
+                      float g = isTaxi ? 0.77f : 0.62f;
+                      float b = isTaxi ? 0.16f : 0.36f;
+
+                      // Long classic 80s boxy sedan body
+                      mb.addFrustum(0f, 0.24f, 0.78f, -2.22f, 2.22f, 0.98f, -2.18f, 2.18f, 0.95f, r, g, b);
+                      // Classic 3-box cabin greenhouse with subtle brown seats visible inside
+                      mb.addFrustum(0f, 0.76f, 1.32f, -1.25f, 0.88f, 0.88f, -0.92f, 0.42f, 0.76f, 0.24f, 0.29f, 0.32f);
+                      mb.addBox(0f, 1.00f, -0.25f, 1.24f, 0.36f, 1.10f, 0.48f, 0.30f, 0.18f); // Brown interior seats
+                      // Roof + A/B/C pillars
+                      mb.addFrustum(0f, 1.30f, 1.36f, -0.92f, 0.42f, 0.77f, -0.88f, 0.38f, 0.75f, r, g, b);
+                      mb.addBox(-0.84f, 1.04f, -0.22f, 0.08f, 0.54f, 0.12f, r, g, b);
+                      mb.addBox(0.84f, 1.04f, -0.22f, 0.08f, 0.54f, 0.12f, r, g, b);
+                      // Detailed front grille + dual headlights + orange indicators
+                      mb.addBox(0f, 0.58f, 2.21f, 0.96f, 0.26f, 0.06f, 0.16f, 0.18f, 0.20f);
+                      mb.addBox(-0.72f, 0.62f, 2.21f, 0.40f, 0.14f, 0.06f, 0.96f, 0.96f, 0.94f);
+                      mb.addBox(0.72f, 0.62f, 2.21f, 0.40f, 0.14f, 0.06f, 0.96f, 0.96f, 0.94f);
+                      mb.addBox(-0.72f, 0.48f, 2.21f, 0.40f, 0.09f, 0.06f, 0.96f, 0.54f, 0.10f);
+                      mb.addBox(0.72f, 0.48f, 2.21f, 0.40f, 0.09f, 0.06f, 0.96f, 0.54f, 0.10f);
+                      // Chunky front & rear bumpers with vertical guards
+                      float bCol = isTaxi ? 0.60f : 0.30f;
+                      mb.addBox(0f, 0.34f, 2.28f, 2.02f, 0.18f, 0.18f, bCol, bCol + 0.02f, bCol + 0.05f);
+                      mb.addBox(-0.50f, 0.34f, 2.36f, 0.10f, 0.24f, 0.08f, 0.14f, 0.15f, 0.17f);
+                      mb.addBox(0.50f, 0.34f, 2.36f, 0.10f, 0.24f, 0.08f, 0.14f, 0.15f, 0.17f);
+                      mb.addBox(0f, 0.34f, -2.28f, 2.02f, 0.18f, 0.18f, bCol, bCol + 0.02f, bCol + 0.05f);
+                      // Rear taillights + side mirrors
+                      mb.addBox(-0.66f, 0.58f, -2.21f, 0.46f, 0.18f, 0.06f, 0.92f, 0.15f, 0.16f);
+                      mb.addBox(0.66f, 0.58f, -2.21f, 0.46f, 0.18f, 0.06f, 0.92f, 0.15f, 0.16f);
+                      mb.addBox(-0.96f, 0.88f, 0.44f, 0.20f, 0.12f, 0.12f, 0.16f, 0.17f, 0.19f);
+                      mb.addBox(0.96f, 0.88f, 0.44f, 0.20f, 0.12f, 0.12f, 0.16f, 0.17f, 0.19f);
+
+                      if (isTaxi) {
+                          // Glowing TAXI roof topper!
+                          mb.addBox(0f, 1.48f, -0.10f, 0.74f, 0.24f, 0.26f, 0.12f, 0.13f, 0.15f);
+                          mb.addBox(0f, 1.48f, -0.10f, 0.62f, 0.15f, 0.29f, 1.0f, 0.88f, 0.18f);
+                          // Checkered side taxi stripe!
+                          for (int k = 0; k < 6; k++) {
+                              float cz = -0.75f + k * 0.28f;
+                              float c1 = (k % 2 == 0) ? 0.10f : 0.96f;
+                              float c2 = (k % 2 == 0) ? 0.96f : 0.10f;
+                              mb.addBox(-0.98f, 0.56f, cz, 0.03f, 0.10f, 0.26f, c1, c1, c1);
+                              mb.addBox(-0.98f, 0.46f, cz, 0.03f, 0.10f, 0.26f, c2, c2, c2);
+                              mb.addBox(0.98f, 0.56f, cz, 0.03f, 0.10f, 0.26f, c1, c1, c1);
+                              mb.addBox(0.98f, 0.46f, cz, 0.03f, 0.10f, 0.26f, c2, c2, c2);
+                          }
+                      }
+                      // Classic steel wheels with silver hubcaps
+                      mb.addWheel(-0.96f, 0.37f, 1.38f, 0.37f, 0.32f, 0.68f, 0.72f, 0.76f, false);
+                      mb.addWheel(0.96f, 0.37f, 1.38f, 0.37f, 0.32f, 0.68f, 0.72f, 0.76f, false);
+                      mb.addWheel(-0.96f, 0.37f, -1.36f, 0.37f, 0.32f, 0.68f, 0.72f, 0.76f, false);
+                      mb.addWheel(0.96f, 0.37f, -1.36f, 0.37f, 0.32f, 0.68f, 0.72f, 0.76f, false);
+                  }
+                  return mb;
+              }
+
+              public static MeshBuilder buildPodiumMesh() {
+                  MeshBuilder mb = new MeshBuilder();
+                  int segs = 12;
+                  float rTop = 3.1f, rBot = 3.45f;
+                  for (int i = 0; i < segs; i++) {
+                      double a0 = (2.0 * Math.PI * i) / segs;
+                      double a1 = (2.0 * Math.PI * (i + 1)) / segs;
+                      float c0 = (float) Math.cos(a0), s0 = (float) Math.sin(a0);
+                      float c1 = (float) Math.cos(a1), s1 = (float) Math.sin(a1);
+                      // Top dark carbon surface
+                      mb.addTri(0f, 0f, 0f, c1 * rTop, 0f, s1 * rTop, c0 * rTop, 0f, s0 * rTop, 0.16f, 0.18f, 0.22f);
+                      // Glowing acid-lime rim ring
+                      boolean lime = (i % 2 == 0);
+                      float rr = lime ? 0.64f : 0.25f;
+                      float rg = lime ? 0.90f : 0.28f;
+                      float rb = lime ? 0.21f : 0.33f;
+                      mb.addQuad(c0 * rTop, 0f, s0 * rTop, c1 * rTop, 0f, s1 * rTop,
+                              c1 * rBot, -0.35f, s1 * rBot, c0 * rBot, -0.35f, s0 * rBot, rr, rg, rb);
+                  }
+                  return mb;
+              }
+
+              public static MeshBuilder buildTrackMesh(TrackData track) {
+                  MeshBuilder mb = new MeshBuilder();
+                  mb.addQuad(-220, -0.08f, -220, -220, -0.08f, 220, 220, -0.08f, 220, 220, -0.08f, -220,
+                          0.38f, 0.65f, 0.28f);
+
+                  int n = track.count;
+                  float rw = track.roadHalfWidth;
+                  float kw = rw + 1.15f;
+
+                  for (int i = 0; i < n; i++) {
+                      int j = (i + 1) % n;
+                      float x0 = track.ptsX[i], z0 = track.ptsZ[i];
+                      float x1 = track.ptsX[j], z1 = track.ptsZ[j];
+
+                      float tx0 = track.getTangentX(i), tz0 = track.getTangentZ(i);
+                      float nx0 = -tz0, nz0 = tx0;
+                      float tx1 = track.getTangentX(j), tz1 = track.getTangentZ(j);
+                      float nx1 = -tz1, nz1 = tx1;
+
+                      float shade = (i % 2 == 0) ? 0.32f : 0.30f;
+                      if (i == 0 || i == 1) {
+                          for (int s = 0; s < 6; s++) {
+                              float f0 = -rw + (2f * rw * s) / 6f;
+                              float f1 = -rw + (2f * rw * (s + 1)) / 6f;
+                              float c = ((s + i) % 2 == 0) ? 0.96f : 0.10f;
+                              mb.addQuad(x0 + nx0 * f0, 0.03f, z0 + nz0 * f0,
+                                      x0 + nx0 * f1, 0.03f, z0 + nz0 * f1,
+                                      x1 + nx1 * f1, 0.03f, z1 + nz1 * f1,
+                                      x1 + nx1 * f0, 0.03f, z1 + nz1 * f0, c, c, c);
+                          }
+                      } else {
+                          mb.addQuad(x0 - nx0 * rw, 0.01f, z0 - nz0 * rw,
+                                  x0 + nx0 * rw, 0.01f, z0 + nz0 * rw,
+                                  x1 + nx1 * rw, 0.01f, z1 + nz1 * rw,
+                                  x1 - nx1 * rw, 0.01f, z1 - nz1 * rw,
+                                  shade, shade + 0.02f, shade + 0.04f);
+                      }
+
+                      if (i % 2 == 0 && i > 1) {
+                          float dw = 0.25f;
+                          mb.addQuad(x0 - nx0 * dw, 0.04f, z0 - nz0 * dw,
+                                  x0 + nx0 * dw, 0.04f, z0 + nz0 * dw,
+                                  x1 + nx1 * dw, 0.04f, z1 + nz1 * dw,
+                                  x1 - nx1 * dw, 0.04f, z1 - nz1 * dw,
+                                  0.92f, 0.92f, 0.90f);
+                      }
+
+                      boolean red = (i % 2 == 0);
+                      float cr = red ? 0.88f : 0.95f;
+                      float cg = red ? 0.20f : 0.94f;
+                      float cb = red ? 0.20f : 0.90f;
+                      mb.addQuad(x0 - nx0 * kw, 0.06f, z0 - nz0 * kw,
+                              x0 - nx0 * rw, 0.06f, z0 - nz0 * rw,
+                              x1 - nx1 * rw, 0.06f, z1 - nz1 * rw,
+                              x1 - nx1 * kw, 0.06f, z1 - nz1 * kw, cr, cg, cb);
+                      mb.addQuad(x0 + nx0 * rw, 0.06f, z0 + nz0 * rw,
+                              x0 + nx0 * kw, 0.06f, z0 + nz0 * kw,
+                              x1 + nx1 * kw, 0.06f, z1 + nz1 * kw,
+                              x1 + nx1 * rw, 0.06f, z1 + nz1 * rw, cr, cg, cb);
+
+                      if (i == 0) {
+                          mb.addBox(x0 - nx0 * (kw + 1f), 4.5f, z0 - nz0 * (kw + 1f), 1.0f, 9.0f, 1.0f, 0.92f, 0.92f, 0.94f);
+                          mb.addBox(x0 + nx0 * (kw + 1f), 4.5f, z0 + nz0 * (kw + 1f), 1.0f, 9.0f, 1.0f, 0.92f, 0.92f, 0.94f);
+                          mb.addQuad(x0 - nx0 * (kw + 1.5f), 8.2f, z0 - nz0 * (kw + 1.5f),
+                                  x0 + nx0 * (kw + 1.5f), 8.2f, z0 + nz0 * (kw + 1.5f),
+                                  x0 + nx0 * (kw + 1.5f), 9.6f, z0 + nz0 * (kw + 1.5f),
+                                  x0 - nx0 * (kw + 1.5f), 9.6f, z0 - nz0 * (kw + 1.5f),
+                                  0.88f, 0.20f, 0.22f);
+                      }
+
+                      if (i % 7 == 3) {
+                          float sideDist = kw + 7.0f + (i % 3) * 3.5f;
+                          float sign = (i % 14 == 3) ? 1f : -1f;
+                          float px = x0 + nx0 * sideDist * sign;
+                          float pz = z0 + nz0 * sideDist * sign;
+                          int near = track.findNearestSegment(px, pz);
+                          if (track.distanceToCenter(px, pz, near) > kw + 4.0f) {
+                              mb.addBox(px, 1.2f, pz, 0.9f, 2.4f, 0.9f, 0.45f, 0.30f, 0.18f);
+                              mb.addBox(px, 3.6f, pz, 3.4f, 2.6f, 3.4f, 0.18f, 0.48f, 0.24f);
+                              mb.addBox(px, 5.7f, pz, 2.2f, 2.2f, 2.2f, 0.24f, 0.56f, 0.28f);
+                          }
+                      }
+                  }
+                  return mb;
+              }
+          }
+          EOF
+
+          # === 4. RACERSTATE.JAVA ===
+          cat << 'EOF' > app/src/main/java/com/lowpoly/racers4/RacerState.java
+          package com.lowpoly.racers4;
+
+          public class RacerState {
+              public int id;
+              public int carType;
+              public float x, z;
+              public float angleRad;
+              public float speed;
+              public float knockVx = 0f, knockVz = 0f;
+              public int lap = 1;
+              public int progressSeg = 0;
+              public boolean passedHalfway = false;
+              public boolean isBot = false;
+              public boolean active = false;
+              public boolean finished = false;
+              public int finishRank = 0; // 1 = 1ST, 2 = 2ND, 3 = 3RD, 4 = 4TH
+          }
+          EOF
+
+          # === 5. NETMANAGER.JAVA ===
+          cat << 'EOF' > app/src/main/java/com/lowpoly/racers4/NetManager.java
+          package com.lowpoly.racers4;
+
+          import java.io.BufferedReader;
+          import java.io.InputStreamReader;
+          import java.io.PrintWriter;
+          import java.net.Inet4Address;
+          import java.net.InetAddress;
+          import java.net.NetworkInterface;
+          import java.net.ServerSocket;
+          import java.net.Socket;
+          import java.util.Enumeration;
+          import java.util.Locale;
+          import java.util.concurrent.CopyOnWriteArrayList;
+
+          public class NetManager {
+              public static final int PORT = 47777;
+
+              public interface NetListener {
+                  void onConnected(int assignedPlayerId, int trackId);
+                  void onRemoteState(int playerId, float x, float z, float angle, int carType, int lap, int seg);
+                  void onRemoteHit(int targetId, float ix, float iz);
+                  void onPeerCountChanged(int count);
+                  void onError(String msg);
+              }
+
+              private volatile boolean running = false;
+              private boolean isHost = false;
+              private int hostTrackId = 0;
+              private ServerSocket serverSocket;
+              private Socket clientSocket;
+              private PrintWriter clientOut;
+              private final CopyOnWriteArrayList<PrintWriter> hostClients = new CopyOnWriteArrayList<PrintWriter>();
+              private NetListener listener;
+
+              public void setListener(NetListener l) { this.listener = l; }
+
+              public static String getLocalIp() {
+                  try {
+                      Enumeration<NetworkInterface> en = NetworkInterface.getNetworkInterfaces();
+                      while (en.hasMoreElements()) {
+                          NetworkInterface ni = en.nextElement();
+                          Enumeration<InetAddress> addrs = ni.getInetAddresses();
+                          while (addrs.hasMoreElements()) {
+                              InetAddress a = addrs.nextElement();
+                              if (!a.isLoopbackAddress() && a instanceof Inet4Address) {
+                                  return a.getHostAddress();
+                              }
+                          }
+                      }
+                  } catch (Exception ignored) {}
+                  return "Нет Wi-Fi";
+              }
+
+              public void startHost(final int trackId) {
+                  stop();
+                  this.isHost = true;
+                  this.hostTrackId = trackId;
+                  this.running = true;
+
+                  new Thread(new Runnable() {
+                      @Override public void run() {
+                          try {
+                              serverSocket = new ServerSocket(PORT);
+                              int nextId = 1;
+                              while (running && nextId < 4) {
+                                  final Socket s = serverSocket.accept();
+                                  s.setTcpNoDelay(true);
+                                  final int pid = nextId++;
+                                  final PrintWriter out = new PrintWriter(s.getOutputStream(), true);
+                                  hostClients.add(out);
+                                  out.println("INIT|" + pid + "|" + hostTrackId);
+                                  if (listener != null) listener.onPeerCountChanged(hostClients.size() + 1);
+
+                                  new Thread(new Runnable() {
+                                      @Override public void run() {
+                                          try {
+                                              BufferedReader in = new BufferedReader(new InputStreamReader(s.getInputStream()));
+                                              String line;
+                                              while (running && (line = in.readLine()) != null) {
+                                                  parseAndDispatch(line);
+                                                  for (PrintWriter pw : hostClients) {
+                                                      if (pw != out) pw.println(line);
+                                                  }
+                                              }
+                                          } catch (Exception ignored) {
+                                          } finally {
+                                              hostClients.remove(out);
+                                              if (listener != null) listener.onPeerCountChanged(hostClients.size() + 1);
+                                              try { s.close(); } catch (Exception ignored) {}
+                                          }
+                                      }
+                                  }).start();
+                              }
+                          } catch (Exception e) {
+                              if (running && listener != null) listener.onError("Host: " + e.getMessage());
+                          }
+                      }
+                  }).start();
+              }
+
+              public void joinHost(final String ip) {
+                  stop();
+                  this.isHost = false;
+                  this.running = true;
+
+                  new Thread(new Runnable() {
+                      @Override public void run() {
+                          try {
+                              clientSocket = new Socket(ip, PORT);
+                              clientSocket.setTcpNoDelay(true);
+                              clientOut = new PrintWriter(clientSocket.getOutputStream(), true);
+                              BufferedReader in = new BufferedReader(new InputStreamReader(clientSocket.getInputStream()));
+                              String line;
+                              while (running && (line = in.readLine()) != null) {
+                                  if (line.startsWith("INIT|")) {
+                                      String[] p = line.split("\\|");
+                                      int pid = Integer.parseInt(p[1]);
+                                      int trk = Integer.parseInt(p[2]);
+                                      if (listener != null) listener.onConnected(pid, trk);
+                                  } else {
+                                      parseAndDispatch(line);
+                                  }
+                              }
+                          } catch (Exception e) {
+                              if (running && listener != null) listener.onError("Ошибка подключения: " + e.getMessage());
+                          }
+                      }
+                  }).start();
+              }
+
+              public void sendState(RacerState r) {
+                  if (!running) return;
+                  sendRaw(String.format(Locale.US, "P|%d|%.2f|%.2f|%.3f|%d|%d|%d",
+                          r.id, r.x, r.z, r.angleRad, r.carType, r.lap, r.progressSeg));
+              }
+
+              public void sendHit(int targetId, float ix, float iz) {
+                  if (!running) return;
+                  sendRaw(String.format(Locale.US, "HIT|%d|%.2f|%.2f", targetId, ix, iz));
+              }
+
+              private void sendRaw(String msg) {
+                  if (isHost) {
+                      for (PrintWriter pw : hostClients) {
+                          try { pw.println(msg); } catch (Exception ignored) {}
+                      }
+                  } else if (clientOut != null) {
+                      try { clientOut.println(msg); } catch (Exception ignored) {}
+                  }
+              }
+
+              private void parseAndDispatch(String line) {
+                  if (listener == null) return;
+                  try {
+                      if (line.startsWith("P|")) {
+                          String[] p = line.split("\\|");
+                          listener.onRemoteState(
+                                  Integer.parseInt(p[1]),
+                                  Float.parseFloat(p[2]),
+                                  Float.parseFloat(p[3]),
+                                  Float.parseFloat(p[4]),
+                                  Integer.parseInt(p[5]),
+                                  Integer.parseInt(p[6]),
+                                  Integer.parseInt(p[7]));
+                      } else if (line.startsWith("HIT|")) {
+                          String[] p = line.split("\\|");
+                          listener.onRemoteHit(
+                                  Integer.parseInt(p[1]),
+                                  Float.parseFloat(p[2]),
+                                  Float.parseFloat(p[3]));
+                      }
+                  } catch (Exception ignored) {}
+              }
+
+              public void stop() {
+                  running = false;
+                  hostClients.clear();
+                  try { if (serverSocket != null) serverSocket.close(); } catch (Exception ignored) {}
+                  try { if (clientSocket != null) clientSocket.close(); } catch (Exception ignored) {}
+                  serverSocket = null;
+                  clientSocket = null;
+                  clientOut = null;
+              }
+          }
+          EOF
+
+          # === 6. RACERENDERER.JAVA ===
+          cat << 'EOF' > app/src/main/java/com/lowpoly/racers4/RaceRenderer.java
+          package com.lowpoly.racers4;
+
+          import android.opengl.GLES20;
+          import android.opengl.GLSurfaceView;
+          import android.opengl.Matrix;
+          import android.os.SystemClock;
+
+          import java.nio.FloatBuffer;
+          import javax.microedition.khronos.egl.EGLConfig;
+          import javax.microedition.khronos.opengles.GL10;
+
+          public class RaceRenderer implements GLSurfaceView.Renderer {
+
+              public static final int CAM_CHASE_CLOSE = 0;
+              public static final int CAM_CHASE_FAR = 1;
+              public static final int CAM_FIRST_PERSON = 2;
+              public static final String[] CAM_NAMES = {"3-е (Близко)", "3-е (Далеко)", "1-е лицо"};
+
+              public interface RaceHudListener {
+                  void onHudUpdate(int kmh, float rpmNorm, String gear, float nitroPct, int lap, int totalLaps, int place, int totalCars);
+                  void onPlayerFinished(int place, String[] standings);
+              }
+
+              private static final String VS =
+                      "uniform mat4 uMVP;" +
+                      "uniform mat4 uModel;" +
+                      "attribute vec3 aPos;" +
+                      "attribute vec3 aNorm;" +
+                      "attribute vec3 aCol;" +
+                      "varying vec3 vColor;" +
+                      "void main() {" +
+                      "  gl_Position = uMVP * vec4(aPos, 1.0);" +
+                      "  vec3 n = normalize(mat3(uModel) * aNorm);" +
+                      "  vec3 sun = normalize(vec3(0.45, 0.85, 0.35));" +
+                      "  float diff = max(dot(n, sun), 0.0);" +
+                      "  vColor = aCol * (0.44 + 0.64 * diff);" +
+                      "}";
+
+              private static final String FS =
+                      "precision mediump float;" +
+                      "varying vec3 vColor;" +
+                      "void main() {" +
+                      "  gl_FragColor = vec4(vColor, 1.0);" +
+                      "}";
+
+              public static final int TOTAL_LAPS = 3;
+
+              private int progId, aPosLoc, aNormLoc, aColLoc, uMvpLoc, uModelLoc;
+              private final float[] projM = new float[16];
+              private final float[] viewM = new float[16];
+              private final float[] modelM = new float[16];
+              private final float[] vpM = new float[16];
+              private final float[] mvpM = new float[16];
+
+              private FloatBuffer trackBuf, podiumBuf;
+              private int trackVerts = 0, podiumVerts = 0;
+              private final FloatBuffer[] carBufs = new FloatBuffer[5];
+              private final int[] carVerts = new int[5];
+
+              private volatile TrackData track = new TrackData(0);
+              private volatile boolean needRebuildTrack = true;
+
+              public final RacerState[] racers = new RacerState[4];
+              public volatile int localId = 0;
+              public volatile boolean isMultiplayer = false;
+              public volatile boolean raceActive = false;
+              public volatile boolean paused = false;
+              public volatile int previewCarId = 0;
+              public volatile int cameraMode = CAM_CHASE_CLOSE;
+
+              public volatile float steerInput = 0f;
+              public volatile boolean inpGas, inpBrake, inpBoost;
+              private float nitro = 100f;
+              private int finishedCount = 0;
+
+              private NetManager netManager;
+              private RaceHudListener hudListener;
+
+              private float camX, camY = 4.2f, camZ, camAngle;
+              private float showcaseDeg = 35f;
+              private long shakeStartMs = 0L;
+              private float shakePower = 0f;
+              private long lastHitNetMs = 0L;
+              private long lastFrameMs = 0L;
+              private long lastNetSendMs = 0L;
+              private long lastHudMs = 0L;
+
+              public RaceRenderer(NetManager net) {
+                  this.netManager = net;
+                  for (int i = 0; i < 4; i++) {
+                      racers[i] = new RacerState();
+                      racers[i].id = i;
+                      racers[i].carType = i % 5;
+                  }
+              }
+
+              public void setHudListener(RaceHudListener l) { this.hudListener = l; }
+              public TrackData getTrack() { return track; }
+
+              public void setupRace(int trackId, int localCarType, int assignedLocalId, boolean multiplayer) {
+                  this.track = new TrackData(trackId);
+                  this.needRebuildTrack = true;
+                  this.localId = Math.max(0, Math.min(3, assignedLocalId));
+                  this.isMultiplayer = multiplayer;
+                  this.nitro = 100f;
+                  this.finishedCount = 0;
+                  this.paused = false;
+
+                  float sx = track.ptsX[0], sz = track.ptsZ[0];
+                  float tx = track.getTangentX(0), tz = track.getTangentZ(0);
+                  float nx = -tz, nz = tx;
+                  float startAng = (float) Math.atan2(tx, tz);
+
+                  for (int i = 0; i < 4; i++) {
+                      RacerState r = racers[i];
+                      r.id = i;
+                      r.lap = 1;
+                      r.progressSeg = 0;
+                      r.passedHalfway = false;
+                      r.speed = 0f;
+                      r.knockVx = 0f;
+                      r.knockVz = 0f;
+                      r.finished = false;
+                      r.finishRank = 0;
+                      r.angleRad = startAng;
+
+                      // Spawn slightly behind start line cleanly
+                      float rowOff = -2.5f - (i / 2) * 5.5f;
+                      float latOff = (i % 2 == 0) ? -2.5f : 2.5f;
+                      r.x = sx + tx * rowOff + nx * latOff;
+                      r.z = sz + tz * rowOff + nz * latOff;
+                      r.progressSeg = track.findNearestSegment(r.x, r.z);
+
+                      if (i == localId) {
+                          r.carType = localCarType;
+                          r.isBot = false;
+                          r.active = true;
+                      } else if (!multiplayer) {
+                          r.carType = (localCarType + i + 1) % 5;
+                          r.isBot = true;
+                          r.active = true;
+                      } else {
+                          r.isBot = false;
+                          r.active = false;
+                      }
+                  }
+
+                  RacerState me = racers[localId];
+                  camAngle = me.angleRad;
+                  camX = me.x - (float) Math.sin(camAngle) * 8.5f;
+                  camZ = me.z - (float) Math.cos(camAngle) * 8.5f;
+                  lastFrameMs = SystemClock.uptimeMillis();
+                  raceActive = true;
+              }
+
+              public void applyRemoteState(int id, float x, float z, float angle, int carType, int lap, int seg) {
+                  if (id < 0 || id >= 4 || id == localId) return;
+                  RacerState r = racers[id];
+                  r.active = true;
+                  r.isBot = false;
+                  r.x = x;
+                  r.z = z;
+                  r.angleRad = angle;
+                  r.carType = Math.max(0, Math.min(4, carType));
+                  r.lap = lap;
+                  r.progressSeg = seg;
+                  if (lap > TOTAL_LAPS && !r.finished) {
+                      r.finished = true;
+                      r.finishRank = ++finishedCount;
+                  }
+              }
+
+              public void applyRemoteHit(int targetId, float ix, float iz) {
+                  if (targetId != localId) return;
+                  RacerState me = racers[localId];
+                  float myMass = CarSpec.get(me.carType).mass;
+                  me.knockVx += ix / myMass;
+                  me.knockVz += iz / myMass;
+                  me.speed *= 0.85f;
+                  triggerShake(Math.min(0.75f, (float) Math.hypot(ix, iz) * 0.025f));
+              }
+
+              private void triggerShake(float power) {
+                  shakeStartMs = SystemClock.uptimeMillis();
+                  shakePower = Math.max(shakePower, power);
+              }
+
+              @Override
+              public void onSurfaceCreated(GL10 gl, EGLConfig config) {
+                  GLES20.glEnable(GLES20.GL_DEPTH_TEST);
+
+                  int vs = compileShader(GLES20.GL_VERTEX_SHADER, VS);
+                  int fs = compileShader(GLES20.GL_FRAGMENT_SHADER, FS);
+                  progId = GLES20.glCreateProgram();
+                  GLES20.glAttachShader(progId, vs);
+                  GLES20.glAttachShader(progId, fs);
+                  GLES20.glLinkProgram(progId);
+
+                  aPosLoc = GLES20.glGetAttribLocation(progId, "aPos");
+                  aNormLoc = GLES20.glGetAttribLocation(progId, "aNorm");
+                  aColLoc = GLES20.glGetAttribLocation(progId, "aCol");
+                  uMvpLoc = GLES20.glGetUniformLocation(progId, "uMVP");
+                  uModelLoc = GLES20.glGetUniformLocation(progId, "uModel");
+
+                  for (int i = 0; i < 5; i++) {
+                      MeshBuilder cm = MeshBuilder.buildCarMesh(i);
+                      carBufs[i] = cm.toBuffer();
+                      carVerts[i] = cm.getVertexCount();
+                  }
+                  MeshBuilder pm = MeshBuilder.buildPodiumMesh();
+                  podiumBuf = pm.toBuffer();
+                  podiumVerts = pm.getVertexCount();
+
+                  rebuildTrackGeometry();
+              }
+
+              private void rebuildTrackGeometry() {
+                  MeshBuilder tm = MeshBuilder.buildTrackMesh(track);
+                  trackBuf = tm.toBuffer();
+                  trackVerts = tm.getVertexCount();
+                  needRebuildTrack = false;
+              }
+
+              @Override
+              public void onSurfaceChanged(GL10 gl, int w, int h) {
+                  GLES20.glViewport(0, 0, w, h);
+                  float ratio = (float) w / Math.max(1, h);
+                  Matrix.perspectiveM(projM, 0, 52f, ratio, 0.35f, 360f);
+              }
+
+              @Override
+              public void onDrawFrame(GL10 gl) {
+                  if (needRebuildTrack) rebuildTrackGeometry();
+
+                  long now = SystemClock.uptimeMillis();
+                  float dt = Math.min(0.05f, Math.max(0.004f, (now - lastFrameMs) / 1000f));
+                  lastFrameMs = now;
+
+                  if (!raceActive) {
+                      // === GUARANTEED VISIBLE 3D GARAGE TURNTABLE ON RIGHT HALF OF SCREEN ===
+                      showcaseDeg = (showcaseDeg + 26f * dt) % 360f;
+                      GLES20.glClearColor(0.11f, 0.13f, 0.16f, 1.0f);
+                      GLES20.glClear(GLES20.GL_COLOR_BUFFER_BIT | GLES20.GL_DEPTH_BUFFER_BIT);
+                      GLES20.glUseProgram(progId);
+
+                      // Camera looks slightly left of origin so origin (0,0,0) renders cleanly in the RIGHT half!
+                      Matrix.setLookAtM(viewM, 0, -1.8f, 2.5f, 6.8f, -1.8f, 0.55f, 0f, 0f, 1f, 0f);
+                      Matrix.multiplyMM(vpM, 0, projM, 0, viewM, 0);
+
+                      // Draw rotating turntable podium
+                      Matrix.setIdentityM(modelM, 0);
+                      Matrix.translateM(modelM, 0, 0.2f, 0.0f, 0f);
+                      Matrix.rotateM(modelM, 0, showcaseDeg, 0f, 1f, 0f);
+                      drawMesh(podiumBuf, podiumVerts, modelM);
+
+                      // Draw selected 3D car on top of podium
+                      int ct = Math.max(0, Math.min(4, previewCarId));
+                      drawMesh(carBufs[ct], carVerts[ct], modelM);
+                      return;
+                  }
+
+                  if (!paused) {
+                      updateLocalPhysics(dt);
+                      updateBots(dt);
+                      resolveCarCollisions(now);
+                  }
+
+                  if (isMultiplayer && netManager != null && (now - lastNetSendMs) > 40L) {
+                      lastNetSendMs = now;
+                      netManager.sendState(racers[localId]);
+                  }
+                  if (hudListener != null && (now - lastHudMs) > 65L) {
+                      lastHudMs = now;
+                      RacerState me = racers[localId];
+                      int kmh = Math.abs(Math.round(me.speed * 5.0f));
+                      String gear = (me.speed < -0.5f) ? "R" : String.valueOf(Math.min(6, 1 + kmh / 38));
+                      float rpmNorm = (me.speed < -0.5f) ? 0.4f : Math.min(1.0f, ((kmh % 38) / 38f) * 0.72f + 0.24f);
+                      if (kmh < 2) rpmNorm = 0.08f;
+                      hudListener.onHudUpdate(kmh, rpmNorm, gear, nitro / 100f,
+                              Math.min(me.lap, TOTAL_LAPS), TOTAL_LAPS, computePlace(localId), countActiveRacers());
+                  }
+
+                  RacerState me = racers[localId];
+                  float sinA = (float) Math.sin(me.angleRad);
+                  float cosA = (float) Math.cos(me.angleRad);
+
+                  float shX = 0f, shY = 0f;
+                  long shAge = now - shakeStartMs;
+                  if (shAge < 260L && shakePower > 0.01f) {
+                      float dec = 1f - (shAge / 260f);
+                      shX = (float) (Math.sin(shAge * 0.19) * shakePower * dec);
+                      shY = (float) (Math.cos(shAge * 0.23) * shakePower * dec * 0.6f);
+                  } else {
+                      shakePower = 0f;
+                  }
+
+                  if (cameraMode == CAM_FIRST_PERSON) {
+                      float eyeX = me.x + sinA * 0.65f + shX * 0.35f;
+                      float eyeZ = me.z + cosA * 0.65f;
+                      float lookX = me.x + sinA * 24f;
+                      float lookZ = me.z + cosA * 24f;
+                      Matrix.setLookAtM(viewM, 0, eyeX, 1.48f + shY * 0.35f, eyeZ, lookX, 1.25f, lookZ, 0f, 1f, 0f);
+                  } else {
+                      float dist = (cameraMode == CAM_CHASE_CLOSE) ? 7.8f : 13.5f;
+                      float height = (cameraMode == CAM_CHASE_CLOSE) ? 3.4f : 6.8f;
+                      float lookAhead = (cameraMode == CAM_CHASE_CLOSE) ? 9.5f : 7.0f;
+
+                      float angDiff = wrapAngle(me.angleRad - camAngle);
+                      camAngle += angDiff * Math.min(1f, dt * 7.5f);
+                      float targetX = me.x - (float) Math.sin(camAngle) * dist;
+                      float targetZ = me.z - (float) Math.cos(camAngle) * dist;
+                      camX += (targetX - camX) * Math.min(1f, dt * 11f);
+                      camZ += (targetZ - camZ) * Math.min(1f, dt * 11f);
+                      camY += (height - camY) * Math.min(1f, dt * 8f);
+
+                      Matrix.setLookAtM(viewM, 0, camX + shX, camY + shY, camZ,
+                              me.x + sinA * lookAhead, 1.2f, me.z + cosA * lookAhead, 0f, 1f, 0f);
+                  }
+                  Matrix.multiplyMM(vpM, 0, projM, 0, viewM, 0);
+
+                  GLES20.glClearColor(0.54f, 0.78f, 0.96f, 1.0f);
+                  GLES20.glClear(GLES20.GL_COLOR_BUFFER_BIT | GLES20.GL_DEPTH_BUFFER_BIT);
+                  GLES20.glUseProgram(progId);
+
+                  Matrix.setIdentityM(modelM, 0);
+                  drawMesh(trackBuf, trackVerts, modelM);
+
+                  for (int i = 0; i < 4; i++) {
+                      RacerState r = racers[i];
+                      if (!r.active) continue;
+                      if (i == localId && cameraMode == CAM_FIRST_PERSON) continue;
+                      Matrix.setIdentityM(modelM, 0);
+                      Matrix.translateM(modelM, 0, r.x, 0.04f, r.z);
+                      Matrix.rotateM(modelM, 0, (float) Math.toDegrees(r.angleRad), 0f, 1f, 0f);
+                      int ct = Math.max(0, Math.min(4, r.carType));
+                      drawMesh(carBufs[ct], carVerts[ct], modelM);
+                  }
+              }
+
+              private void updateLocalPhysics(float dt) {
+                  RacerState me = racers[localId];
+                  CarSpec spec = CarSpec.get(me.carType);
+
+                  boolean boosting = inpBoost && nitro > 2f;
+                  if (boosting) nitro = Math.max(0f, nitro - 28f * dt);
+                  else nitro = Math.min(100f, nitro + 10f * dt);
+
+                  float maxSpd = boosting ? spec.boostSpeed : spec.maxSpeed;
+                  float accel = boosting ? (spec.accel * 1.45f) : spec.accel;
+
+                  int seg = track.findNearestSegment(me.x, me.z);
+                  float distOff = track.distanceToCenter(me.x, me.z, seg);
+                  if (distOff > track.roadHalfWidth + 1.2f) maxSpd *= 0.58f;
+                  if (distOff > track.roadHalfWidth + 12f) {
+                      me.x += (track.ptsX[seg] - me.x) * 0.08f;
+                      me.z += (track.ptsZ[seg] - me.z) * 0.08f;
+                      me.speed *= 0.85f;
+                  }
+
+                  if (inpGas || boosting) {
+                      me.speed += accel * dt;
+                      if (me.speed > maxSpd) me.speed = maxSpd;
+                  } else if (inpBrake) {
+                      me.speed -= 38f * dt;
+                      if (me.speed < -12f) me.speed = -12f;
+                  } else {
+                      me.speed *= (1f - 1.45f * dt);
+                      if (Math.abs(me.speed) < 0.2f) me.speed = 0f;
+                  }
+
+                  float steerFactor = Math.min(1f, Math.abs(me.speed) / 8.5f);
+                  float steerDir = (me.speed >= 0) ? 1f : -1f;
+                  float clampedSteer = Math.max(-1f, Math.min(1f, steerInput));
+                  me.angleRad += clampedSteer * spec.steerRate * steerFactor * steerDir * dt;
+
+                  me.x += ((float) Math.sin(me.angleRad) * me.speed + me.knockVx) * dt;
+                  me.z += ((float) Math.cos(me.angleRad) * me.speed + me.knockVz) * dt;
+                  float damp = Math.max(0f, 1f - 4.2f * dt);
+                  me.knockVx *= damp;
+                  me.knockVz *= damp;
+                  updateLapProgress(me, seg, true);
+              }
+
+              private void updateBots(float dt) {
+                  for (int i = 0; i < 4; i++) {
+                      RacerState b = racers[i];
+                      if (!b.active || !b.isBot) continue;
+                      CarSpec bs = CarSpec.get(b.carType);
+
+                      int curSeg = track.findNearestSegment(b.x, b.z);
+                      int targetSeg = (curSeg + 5) % track.count;
+                      float laneOff = ((i % 3) - 1) * 2.2f;
+                      float tx = track.getTangentX(targetSeg), tz = track.getTangentZ(targetSeg);
+                      float gx = track.ptsX[targetSeg] - tz * laneOff;
+                      float gz = track.ptsZ[targetSeg] + tx * laneOff;
+
+                      float desiredAng = (float) Math.atan2(gx - b.x, gz - b.z);
+                      float diff = wrapAngle(desiredAng - b.angleRad);
+                      b.angleRad += Math.max(-bs.steerRate * dt, Math.min(bs.steerRate * dt, diff * 4.5f * dt));
+
+                      float botMax = bs.maxSpeed * (0.80f + (i % 3) * 0.06f);
+                      if (Math.abs(diff) > 0.45f) botMax *= 0.74f;
+                      b.speed += (botMax - b.speed) * Math.min(1f, dt * 2.2f);
+                      b.x += ((float) Math.sin(b.angleRad) * b.speed + b.knockVx) * dt;
+                      b.z += ((float) Math.cos(b.angleRad) * b.speed + b.knockVz) * dt;
+                      float bDamp = Math.max(0f, 1f - 4.2f * dt);
+                      b.knockVx *= bDamp;
+                      b.knockVz *= bDamp;
+                      updateLapProgress(b, curSeg, false);
+                  }
+              }
+
+              private void resolveCarCollisions(long now) {
+                  float minDist = 2.68f;
+                  for (int i = 0; i < 4; i++) {
+                      RacerState a = racers[i];
+                      if (!a.active) continue;
+                      for (int j = i + 1; j < 4; j++) {
+                          RacerState b = racers[j];
+                          if (!b.active) continue;
+
+                          float dx = b.x - a.x;
+                          float dz = b.z - a.z;
+                          float dist = (float) Math.hypot(dx, dz);
+                          if (dist < minDist) {
+                              float nx = (dist > 0.001f) ? (dx / dist) : 1f;
+                              float nz = (dist > 0.001f) ? (dz / dist) : 0f;
+                              float overlap = minDist - dist;
+
+                              float massA = CarSpec.get(a.carType).mass;
+                              float massB = CarSpec.get(b.carType).mass;
+                              float totalM = massA + massB;
+                              float ratioA = massB / totalM;
+                              float ratioB = massA / totalM;
+
+                              boolean aLocal = (i == localId || a.isBot);
+                              boolean bLocal = (j == localId || b.isBot);
+                              if (aLocal && bLocal) {
+                                  a.x -= nx * overlap * ratioA;
+                                  a.z -= nz * overlap * ratioA;
+                                  b.x += nx * overlap * ratioB;
+                                  b.z += nz * overlap * ratioB;
+                              } else if (aLocal) {
+                                  a.x -= nx * overlap;
+                                  a.z -= nz * overlap;
+                              } else if (bLocal) {
+                                  b.x += nx * overlap;
+                                  b.z += nz * overlap;
+                              }
+
+                              float avx = (float) Math.sin(a.angleRad) * a.speed + a.knockVx;
+                              float avz = (float) Math.cos(a.angleRad) * a.speed + a.knockVz;
+                              float bvx = (float) Math.sin(b.angleRad) * b.speed + b.knockVx;
+                              float bvz = (float) Math.cos(b.angleRad) * b.speed + b.knockVz;
+
+                              float relN = (avx - bvx) * nx + (avz - bvz) * nz;
+                              float baseImpulse = Math.max(9.5f, Math.abs(relN) * 1.05f + 6.0f);
+
+                              if (aLocal) {
+                                  float impA = baseImpulse * ratioA * 1.65f;
+                                  a.knockVx -= nx * impA;
+                                  a.knockVz -= nz * impA;
+                                  a.speed *= 0.88f;
+                                  if (i == localId) triggerShake(Math.min(0.75f, impA * 0.03f));
+                              }
+                              if (bLocal) {
+                                  float impB = baseImpulse * ratioB * 1.65f;
+                                  b.knockVx += nx * impB;
+                                  b.knockVz += nz * impB;
+                                  b.speed *= 0.86f;
+                                  b.angleRad += (nx * (float) Math.cos(b.angleRad) - nz * (float) Math.sin(b.angleRad)) * 0.07f;
+                                  if (j == localId) triggerShake(Math.min(0.75f, impB * 0.03f));
+                              }
+
+                              if (isMultiplayer && netManager != null && (now - lastHitNetMs) > 120L) {
+                                  if (i == localId && !b.isBot) {
+                                      lastHitNetMs = now;
+                                      netManager.sendHit(b.id, nx * baseImpulse * massA, nz * baseImpulse * massA);
+                                  } else if (j == localId && !a.isBot) {
+                                      lastHitNetMs = now;
+                                      netManager.sendHit(a.id, -nx * baseImpulse * massB, -nz * baseImpulse * massB);
+                                  }
+                              }
+                          }
+                      }
+                  }
+              }
+
+              // === 100% FIXED CHECKPOINT LAP & FINISH RANKING ===
+              private void updateLapProgress(RacerState r, int seg, boolean isLocal) {
+                  int n = track.count;
+                  // Must pass halfway checkpoint (35%..65%) before a lap can count!
+                  if (seg >= n * 0.35f && seg <= n * 0.65f) {
+                      r.passedHalfway = true;
+                  }
+                  // Crossed start/finish line forward AFTER passing halfway
+                  if (r.passedHalfway && r.progressSeg > n * 0.75f && seg < n * 0.25f) {
+                      r.passedHalfway = false;
+                      r.lap++;
+                      if (r.lap > TOTAL_LAPS && !r.finished) {
+                          r.finished = true;
+                          r.finishRank = ++finishedCount;
+                          if (isLocal && hudListener != null) {
+                              hudListener.onPlayerFinished(r.finishRank, buildStandings());
+                          }
+                      }
+                  }
+                  r.progressSeg = seg;
+              }
+
+              private int getRaceScore(RacerState r) {
+                  if (r.finished && r.finishRank > 0) {
+                      return 100000 - r.finishRank * 1000;
+                  }
+                  int n = track.count;
+                  // If on Lap 1 behind start line before passing halfway, treat seg as negative
+                  int effSeg = (!r.passedHalfway && r.progressSeg > n * 0.75f) ? (r.progressSeg - n) : r.progressSeg;
+                  return r.lap * 1000 + effSeg;
+              }
+
+              private int computePlace(int id) {
+                  RacerState target = racers[id];
+                  if (target.finished && target.finishRank > 0) return target.finishRank;
+                  int myScore = getRaceScore(target);
+                  int place = 1;
+                  for (int i = 0; i < 4; i++) {
+                      if (i != id && racers[i].active) {
+                          if (getRaceScore(racers[i]) > myScore) place++;
+                      }
+                  }
+                  return place;
+              }
+
+              private String[] buildStandings() {
+                  int cnt = countActiveRacers();
+                  RacerState[] list = new RacerState[cnt];
+                  int k = 0;
+                  for (int i = 0; i < 4; i++) {
+                      if (racers[i].active) list[k++] = racers[i];
+                  }
+                  for (int i = 0; i < cnt - 1; i++) {
+                      for (int j = i + 1; j < cnt; j++) {
+                          if (getRaceScore(list[j]) > getRaceScore(list[i])) {
+                              RacerState tmp = list[i]; list[i] = list[j]; list[j] = tmp;
+                          }
+                      }
+                  }
+                  String[] out = new String[cnt];
+                  for (int i = 0; i < cnt; i++) {
+                      String tag = (list[i].id == localId) ? "ТЫ" : (list[i].isBot ? ("БОТ #" + list[i].id) : ("ИГРОК #" + (list[i].id + 1)));
+                      out[i] = (i + 1) + ".  " + tag + "  —  " + CarSpec.get(list[i].carType).name;
+                  }
+                  return out;
+              }
+
+              private int countActiveRacers() {
+                  int c = 0;
+                  for (RacerState r : racers) if (r.active) c++;
+                  return Math.max(1, c);
+              }
+
+              private float wrapAngle(float a) {
+                  while (a > Math.PI) a -= (float) (2.0 * Math.PI);
+                  while (a < -Math.PI) a += (float) (2.0 * Math.PI);
+                  return a;
+              }
+
+              private void drawMesh(FloatBuffer buf, int vertCount, float[] modelMatrix) {
+                  if (buf == null || vertCount <= 0) return;
+                  Matrix.multiplyMM(mvpM, 0, vpM, 0, modelMatrix, 0);
+                  GLES20.glUniformMatrix4fv(uMvpLoc, 1, false, mvpM, 0);
+                  GLES20.glUniformMatrix4fv(uModelLoc, 1, false, modelMatrix, 0);
+
+                  int stride = 9 * 4;
+                  buf.position(0);
+                  GLES20.glEnableVertexAttribArray(aPosLoc);
+                  GLES20.glVertexAttribPointer(aPosLoc, 3, GLES20.GL_FLOAT, false, stride, buf);
+
+                  buf.position(3);
+                  GLES20.glEnableVertexAttribArray(aNormLoc);
+                  GLES20.glVertexAttribPointer(aNormLoc, 3, GLES20.GL_FLOAT, false, stride, buf);
+
+                  buf.position(6);
+                  GLES20.glEnableVertexAttribArray(aColLoc);
+                  GLES20.glVertexAttribPointer(aColLoc, 3, GLES20.GL_FLOAT, false, stride, buf);
+
+                  GLES20.glDrawArrays(GLES20.GL_TRIANGLES, 0, vertCount);
+              }
+
+              private int compileShader(int type, String src) {
+                  int s = GLES20.glCreateShader(type);
+                  GLES20.glShaderSource(s, src);
+                  GLES20.glCompileShader(s);
+                  return s;
+              }
+          }
+          EOF
+
+          # === 7. SPEEDOMETERVIEW.JAVA ===
+          cat << 'EOF' > app/src/main/java/com/lowpoly/racers4/SpeedometerView.java
+          package com.lowpoly.racers4;
+
+          import android.content.Context;
+          import android.graphics.Canvas;
+          import android.graphics.Color;
+          import android.graphics.Paint;
+          import android.graphics.RectF;
+          import android.graphics.Typeface;
+          import android.view.View;
+
+          public class SpeedometerView extends View {
+              private int kmh = 0;
+              private float rpm = 0.08f;
+              private String gear = "1";
+              private float nitro = 1.0f;
+
+              private final Paint p = new Paint(Paint.ANTI_ALIAS_FLAG);
+              private final Paint st = new Paint(Paint.ANTI_ALIAS_FLAG);
+              private final Paint txt = new Paint(Paint.ANTI_ALIAS_FLAG);
+              private final RectF arc = new RectF();
+
+              public SpeedometerView(Context ctx) {
+                  super(ctx);
+                  st.setStyle(Paint.Style.STROKE);
+                  txt.setTextAlign(Paint.Align.CENTER);
+                  txt.setTypeface(Typeface.create(Typeface.SANS_SERIF, Typeface.BOLD_ITALIC));
+              }
+
+              public void update(int kmh, float rpm, String gear, float nitro) {
+                  this.kmh = kmh;
+                  this.rpm = rpm;
+                  this.gear = gear;
+                  this.nitro = nitro;
+                  invalidate();
+              }
+
+              @Override
+              protected void onDraw(Canvas c) {
+                  super.onDraw(c);
+                  float w = getWidth(), h = getHeight();
+                  if (w <= 0 || h <= 0) return;
+                  float d = getResources().getDisplayMetrics().density;
+                  float cx = w * 0.5f, cy = h * 0.5f;
+                  float r = Math.min(w, h) * 0.45f;
+
+                  // Dark carbon motorsport gauge
+                  p.setStyle(Paint.Style.FILL);
+                  p.setColor(0xD81B1E24);
+                  c.drawCircle(cx, cy, r, p);
+
+                  st.setStrokeWidth(2.4f * d);
+                  st.setColor(0xFF4A515E);
+                  c.drawCircle(cx, cy, r, st);
+
+                  // Acid-Lime / Cyan Nitro Arc at bottom
+                  arc.set(cx - r * 0.88f, cy - r * 0.88f, cx + r * 0.88f, cy + r * 0.88f);
+                  st.setStrokeWidth(4.2f * d);
+                  st.setStrokeCap(Paint.Cap.ROUND);
+                  st.setColor(0x44A3E635);
+                  c.drawArc(arc, 45f, 90f, false, st);
+                  st.setColor(Color.parseColor("#A3E635"));
+                  c.drawArc(arc, 135f - 90f * nitro, 90f * nitro, false, st);
+
+                  float startDeg = 140f, sweepDeg = 260f;
+                  for (int i = 0; i <= 20; i++) {
+                      float deg = startDeg + (sweepDeg * i) / 20f;
+                      double rad = Math.toRadians(deg);
+                      boolean major = (i % 2 == 0);
+                      boolean redline = (i >= 16);
+                      st.setColor(redline ? Color.parseColor("#FF453A") : (major ? Color.parseColor("#E5E7EB") : 0x77FFFFFF));
+                      st.setStrokeWidth((major ? 2.2f : 1.1f) * d);
+                      float rIn = r * (major ? 0.72f : 0.80f);
+                      float rOut = r * 0.88f;
+                      c.drawLine(cx + (float) Math.cos(rad) * rIn, cy + (float) Math.sin(rad) * rIn,
+                              cx + (float) Math.cos(rad) * rOut, cy + (float) Math.sin(rad) * rOut, st);
+                  }
+
+                  // Acid-lime needle
+                  float needleDeg = startDeg + sweepDeg * Math.max(0f, Math.min(1f, rpm));
+                  double nRad = Math.toRadians(needleDeg);
+                  st.setColor(Color.parseColor("#A3E635"));
+                  st.setStrokeWidth(3.0f * d);
+                  c.drawLine(cx, cy, cx + (float) Math.cos(nRad) * r * 0.74f, cy + (float) Math.sin(nRad) * r * 0.74f, st);
+                  p.setColor(Color.parseColor("#FACC15"));
+                  c.drawCircle(cx, cy, 4.5f * d, p);
+
+                  // Gear Box
+                  p.setColor(0xFF111317);
+                  arc.set(cx - 12 * d, cy - r * 0.48f, cx + 12 * d, cy - r * 0.14f);
+                  c.drawRoundRect(arc, 3 * d, 3 * d, p);
+                  txt.setColor(Color.parseColor("#FACC15"));
+                  txt.setTextSize(13 * d);
+                  c.drawText(gear, cx, cy - r * 0.22f, txt);
+
+                  // Digital KPH
+                  txt.setColor(Color.WHITE);
+                  txt.setTextSize(18 * d);
+                  c.drawText(String.valueOf(kmh), cx, cy + r * 0.42f, txt);
+                  txt.setColor(Color.parseColor("#A3E635"));
+                  txt.setTextSize(8.5f * d);
+                  c.drawText("KPH", cx, cy + r * 0.60f, txt);
+              }
+          }
+          EOF
+
+          # === 8. MINIMAPVIEW.JAVA ===
+          cat << 'EOF' > app/src/main/java/com/lowpoly/racers4/MiniMapView.java
+          package com.lowpoly.racers4;
+
+          import android.content.Context;
+          import android.graphics.Canvas;
+          import android.graphics.Color;
+          import android.graphics.Paint;
+          import android.graphics.Path;
+          import android.view.View;
+
+          public class MiniMapView extends View {
+              private RaceRenderer renderer;
+              private final Paint p = new Paint(Paint.ANTI_ALIAS_FLAG);
+              private final Path trackPath = new Path();
+              private final Path clipCircle = new Path();
+              private final Path arrowPath = new Path();
+
+              private static final int[] OPP_COLORS = {
+                  0xFFFF3B52, 0xFFFFB020, 0xFFB85CFF, 0xFF4CE0B3
+              };
+
+              public MiniMapView(Context ctx) { super(ctx); }
+              public void setRenderer(RaceRenderer r) { this.renderer = r; }
+
+              @Override
+              protected void onDraw(Canvas c) {
+                  super.onDraw(c);
+                  if (renderer == null) return;
+                  TrackData tr = renderer.getTrack();
+                  if (tr == null) return;
+
+                  float w = getWidth(), h = getHeight();
+                  float d = getResources().getDisplayMetrics().density;
+                  float cx = w * 0.5f, cy = h * 0.5f;
+                  float rad = Math.min(w, h) * 0.47f;
+
+                  p.setStyle(Paint.Style.FILL);
+                  p.setColor(0xC00E131D);
+                  c.drawCircle(cx, cy, rad, p);
+
+                  c.save();
+                  clipCircle.reset();
+                  clipCircle.addCircle(cx, cy, rad - 2 * d, Path.Direction.CW);
+                  c.clipPath(clipCircle);
+
+                  float scale = (rad * 1.75f) / 170f;
+                  trackPath.reset();
+                  for (int i = 0; i < tr.count; i++) {
+                      float sx = cx + tr.ptsX[i] * scale;
+                      float sy = cy + tr.ptsZ[i] * scale;
+                      if (i == 0) trackPath.moveTo(sx, sy);
+                      else trackPath.lineTo(sx, sy);
+                  }
+                  trackPath.close();
+
+                  p.setStyle(Paint.Style.STROKE);
+                  p.setStrokeWidth(5.5f * d);
+                  p.setColor(0xAA4A5568);
+                  c.drawPath(trackPath, p);
+                  p.setStrokeWidth(2.0f * d);
+                  p.setColor(0xCCFFFFFF);
+                  c.drawPath(trackPath, p);
+
+                  for (int i = 0; i < 4; i++) {
+                      RacerState r = renderer.racers[i];
+                      if (!r.active || i == renderer.localId) continue;
+                      drawDirectionalMarker(c, cx + r.x * scale, cy + r.z * scale, r.angleRad,
+                              OPP_COLORS[i % OPP_COLORS.length], 4.8f * d, d);
+                  }
+
+                  RacerState me = renderer.racers[renderer.localId];
+                  if (me.active) {
+                      drawDirectionalMarker(c, cx + me.x * scale, cy + me.z * scale, me.angleRad,
+                              Color.parseColor("#38E8FF"), 6.2f * d, d);
+                  }
+                  c.restore();
+
+                  p.setStyle(Paint.Style.STROKE);
+                  p.setStrokeWidth(2.4f * d);
+                  p.setColor(0xCCDAE2F0);
+                  c.drawCircle(cx, cy, rad, p);
+
+                  postInvalidateDelayed(70);
+              }
+
+              private void drawDirectionalMarker(Canvas c, float x, float y, float angRad, int col, float sz, float d) {
+                  c.save();
+                  c.translate(x, y);
+                  float deg = (float) Math.toDegrees(Math.atan2(Math.cos(angRad), Math.sin(angRad))) + 90f;
+                  c.rotate(deg);
+
+                  arrowPath.reset();
+                  arrowPath.moveTo(0, -sz);
+                  arrowPath.lineTo(sz * 0.78f, sz * 0.85f);
+                  arrowPath.lineTo(0, sz * 0.42f);
+                  arrowPath.lineTo(-sz * 0.78f, sz * 0.85f);
+                  arrowPath.close();
+
+                  p.setStyle(Paint.Style.FILL);
+                  p.setColor(col);
+                  c.drawPath(arrowPath, p);
+                  p.setStyle(Paint.Style.STROKE);
+                  p.setStrokeWidth(1.0f * d);
+                  p.setColor(Color.WHITE);
+                  c.drawPath(arrowPath, p);
+                  c.restore();
+              }
+          }
+          EOF
+
+          # === 9. STEERINGWHEELVIEW.JAVA ===
+          cat << 'EOF' > app/src/main/java/com/lowpoly/racers4/SteeringWheelView.java
+          package com.lowpoly.racers4;
+
+          import android.content.Context;
+          import android.graphics.Canvas;
+          import android.graphics.Color;
+          import android.graphics.Paint;
+          import android.view.MotionEvent;
+          import android.view.View;
+
+          public class SteeringWheelView extends View {
+              public interface Listener {
+                  void onSteer(float value);
+              }
+
+              private Listener listener;
+              private float wheelDeg = 0f;
+              private float startX = 0f;
+              private final Paint p = new Paint(Paint.ANTI_ALIAS_FLAG);
+              private final Paint st = new Paint(Paint.ANTI_ALIAS_FLAG);
+
+              public SteeringWheelView(Context ctx) {
+                  super(ctx);
+                  st.setStyle(Paint.Style.STROKE);
+              }
+
+              public void setListener(Listener l) { this.listener = l; }
+
+              @Override
+              protected void onDraw(Canvas c) {
+                  super.onDraw(c);
+                  float w = getWidth(), h = getHeight();
+                  float d = getResources().getDisplayMetrics().density;
+                  float cx = w * 0.5f, cy = h * 0.5f;
+                  float r = Math.min(w, h) * 0.42f;
+
+                  c.save();
+                  c.rotate(wheelDeg, cx, cy);
+
+                  st.setStrokeWidth(10f * d);
+                  st.setColor(0x99202634);
+                  c.drawCircle(cx, cy, r, st);
+                  st.setStrokeWidth(2.4f * d);
+                  st.setColor(0xDDFFFFFF);
+                  c.drawCircle(cx, cy, r + 4.5f * d, st);
+                  c.drawCircle(cx, cy, r - 4.5f * d, st);
+
+                  st.setStrokeWidth(7f * d);
+                  st.setColor(0xCCDAE2F0);
+                  c.drawLine(cx - r * 0.86f, cy, cx + r * 0.86f, cy, st);
+                  c.drawLine(cx, cy, cx, cy + r * 0.86f, st);
+
+                  p.setStyle(Paint.Style.FILL);
+                  p.setColor(0xCC181E2B);
+                  c.drawCircle(cx, cy, r * 0.28f, p);
+                  st.setStrokeWidth(2.2f * d);
+                  st.setColor(0xDDFFFFFF);
+                  c.drawCircle(cx, cy, r * 0.28f, st);
+
+                  p.setColor(Color.parseColor("#FF3B52"));
+                  c.drawRect(cx - 3.5f * d, cy - r - 4.5f * d, cx + 3.5f * d, cy - r + 4.5f * d, p);
+                  c.restore();
+              }
+
+              @Override
+              public boolean onTouchEvent(MotionEvent ev) {
+                  int act = ev.getAction();
+                  if (act == MotionEvent.ACTION_DOWN) {
+                      startX = ev.getX();
+                      return true;
+                  } else if (act == MotionEvent.ACTION_MOVE) {
+                      float dx = ev.getX() - startX;
+                      float norm = Math.max(-1f, Math.min(1f, dx / (getWidth() * 0.36f)));
+                      wheelDeg = norm * 85f;
+                      invalidate();
+                      if (listener != null) listener.onSteer(-norm);
+                      return true;
+                  } else if (act == MotionEvent.ACTION_UP || act == MotionEvent.ACTION_CANCEL) {
+                      wheelDeg = 0f;
+                      invalidate();
+                      if (listener != null) listener.onSteer(0f);
+                      return true;
+                  }
+                  return super.onTouchEvent(ev);
+              }
+          }
+          EOF
+
+          # === 10. MAINACTIVITY.JAVA ===
+          cat << 'EOF' > app/src/main/java/com/lowpoly/racers4/MainActivity.java
+          package com.lowpoly.racers4;
+
+          import android.app.Activity;
+          import android.app.Dialog;
+          import android.content.Context;
+          import android.graphics.Color;
+          import android.graphics.Typeface;
+          import android.graphics.drawable.ColorDrawable;
+          import android.graphics.drawable.GradientDrawable;
+          import android.hardware.Sensor;
+          import android.hardware.SensorEvent;
+          import android.hardware.SensorEventListener;
+          import android.hardware.SensorManager;
+          import android.opengl.GLSurfaceView;
+          import android.os.Bundle;
+          import android.os.Handler;
+          import android.os.Looper;
+          import android.util.DisplayMetrics;
+          import android.view.Gravity;
+          import android.view.MotionEvent;
+          import android.view.View;
+          import android.view.ViewGroup;
+          import android.view.Window;
+          import android.view.WindowManager;
+          import android.widget.EditText;
+          import android.widget.FrameLayout;
+          import android.widget.LinearLayout;
+          import android.widget.ScrollView;
+          import android.widget.TextView;
+          import android.widget.Toast;
+
+          public class MainActivity extends Activity implements SensorEventListener {
+
+              // Carbon + Acid-Lime + Racing-Yellow Motorsport UI Palette (inspired by 66189_3.jpg!)
+              private static final int COL_CARBON = 0xE61C1F24;
+              private static final int COL_PANEL = 0xDD252A32;
+              private static final int COL_BORDER = 0xFF474E5A;
+              private static final int COL_LIME = 0xFFA3E635;
+              private static final int COL_YELLOW = 0xFFFACC15;
+              private static final int COL_DARK = 0xFF121519;
+
+              private static final int CTRL_WHEEL = 0;
+              private static final int CTRL_ARROWS = 1;
+              private static final int CTRL_GYRO = 2;
+              private static final String[] CTRL_NAMES = {"WHEEL", "TOUCH", "TILT"};
+
+              private GLSurfaceView glView;
+              private RaceRenderer renderer;
+              private NetManager netManager;
+              private SensorManager sensorManager;
+              private Sensor accelSensor;
+
+              private FrameLayout lobbyOverlay;
+              private FrameLayout hudOverlay;
+              private SpeedometerView speedoView;
+              private MiniMapView miniMap;
+              private SteeringWheelView wheelView;
+              private LinearLayout arrowSteerRow;
+              private TextView gyroHintTv;
+              private TextView lapTv, placeTv, netStatusTv;
+              private LinearLayout statsBox;
+
+              private int selectedCar = 0;
+              private int selectedTrack = 0;
+              private int controlMode = CTRL_WHEEL;
+              private boolean arrowLeftDown = false, arrowRightDown = false;
+              private int screenW, screenH;
+              private final Handler ui = new Handler(Looper.getMainLooper());
+
+              @Override
+              protected void onCreate(Bundle savedInstanceState) {
+                  super.onCreate(savedInstanceState);
+                  getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
+
+                  DisplayMetrics dm = getResources().getDisplayMetrics();
+                  screenW = Math.max(dm.widthPixels, dm.heightPixels);
+                  screenH = Math.min(dm.widthPixels, dm.heightPixels);
+
+                  sensorManager = (SensorManager) getSystemService(Context.SENSOR_SERVICE);
+                  if (sensorManager != null) {
+                      accelSensor = sensorManager.getDefaultSensor(Sensor.TYPE_ACCELEROMETER);
+                  }
+
+                  netManager = new NetManager();
+                  renderer = new RaceRenderer(netManager);
+
+                  FrameLayout root = new FrameLayout(this);
+
+                  glView = new GLSurfaceView(this);
+                  glView.setEGLContextClientVersion(2);
+                  glView.setRenderer(renderer);
+                  root.addView(glView, new FrameLayout.LayoutParams(
+                          ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
+
+                  hudOverlay = buildRaceHud();
+                  hudOverlay.setVisibility(View.GONE);
+                  root.addView(hudOverlay, new FrameLayout.LayoutParams(
+                          ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
+
+                  lobbyOverlay = buildLobbyOverlay();
+                  root.addView(lobbyOverlay, new FrameLayout.LayoutParams(
+                          ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
+
+                  setContentView(root);
+                  applyControlMode();
+
+                  renderer.setHudListener(new RaceRenderer.RaceHudListener() {
+                      @Override
+                      public void onHudUpdate(final int kmh, final float rpmNorm, final String gear, final float nitroPct,
+                                              final int lap, final int totalLaps, final int place, final int totalCars) {
+                          ui.post(new Runnable() {
+                              @Override public void run() {
+                                  speedoView.update(kmh, rpmNorm, gear, nitroPct);
+                                  lapTv.setText("LAP " + lap + "/" + totalLaps);
+                                  placeTv.setText(ordinalPlace(place));
+                                  placeTv.setTextColor(place == 1 ? COL_LIME : (place == 2 ? COL_YELLOW : Color.WHITE));
+                              }
+                          });
+                      }
+
+                      @Override
+                      public void onPlayerFinished(final int place, final String[] standings) {
+                          ui.post(new Runnable() {
+                              @Override public void run() { showFinishDialog(place, standings); }
+                          });
+                      }
+                  });
+
+                  netManager.setListener(new NetManager.NetListener() {
+                      @Override
+                      public void onConnected(final int assignedId, final int trackId) {
+                          ui.post(new Runnable() {
+                              @Override public void run() {
+                                  selectedTrack = trackId;
+                                  Toast.makeText(MainActivity.this, "Подключено! Игрок #" + (assignedId + 1), Toast.LENGTH_SHORT).show();
+                                  startRace(assignedId, true);
+                              }
+                          });
+                      }
+
+                      @Override
+                      public void onRemoteState(int id, float x, float z, float angle, int carType, int lap, int seg) {
+                          renderer.applyRemoteState(id, x, z, angle, carType, lap, seg);
+                      }
+
+                      @Override
+                      public void onRemoteHit(int targetId, float ix, float iz) {
+                          renderer.applyRemoteHit(targetId, ix, iz);
+                      }
+
+                      @Override
+                      public void onPeerCountChanged(final int count) {
+                          ui.post(new Runnable() {
+                              @Override public void run() {
+                                  netStatusTv.setText("IP: " + NetManager.getLocalIp() + " (" + count + ")");
+                                  netStatusTv.setVisibility(View.VISIBLE);
+                              }
+                          });
+                      }
+
+                      @Override
+                      public void onError(final String msg) {
+                          ui.post(new Runnable() {
+                              @Override public void run() { Toast.makeText(MainActivity.this, msg, Toast.LENGTH_LONG).show(); }
+                          });
+                      }
+                  });
+              }
+
+              private String ordinalPlace(int p) {
+                  if (p == 1) return "1ST";
+                  if (p == 2) return "2ND";
+                  if (p == 3) return "3RD";
+                  return p + "TH";
+              }
+
+              // === MOTORSPORT GARAGE (TRANSPARENT RIGHT SIDE FOR LIVE 3D CAR PREVIEW!) ===
+              private FrameLayout buildLobbyOverlay() {
+                  FrameLayout overlay = new FrameLayout(this);
+                  overlay.setBackgroundColor(Color.TRANSPARENT);
+
+                  LinearLayout leftPanel = new LinearLayout(this);
+                  leftPanel.setOrientation(LinearLayout.VERTICAL);
+                  leftPanel.setBackgroundDrawable(carbonBox(COL_CARBON, COL_BORDER, 8));
+                  leftPanel.setPadding(dp(10), dp(8), dp(10), dp(8));
+
+                  ScrollView scroll = new ScrollView(this);
+                  LinearLayout box = new LinearLayout(this);
+                  box.setOrientation(LinearLayout.VERTICAL);
+                  scroll.addView(box);
+
+                  TextView title = new TextView(this);
+                  title.setText("🏁 LOWPOLY 3D RACERS");
+                  title.setTextColor(COL_LIME);
+                  title.setTextSize(15);
+                  title.setTypeface(null, Typeface.BOLD_ITALIC);
+                  box.addView(title);
+
+                  // 1. Cars
+                  box.addView(makeLabel("CAR SELECT:"));
+                  final LinearLayout carRow = new LinearLayout(this);
+                  carRow.setOrientation(LinearLayout.HORIZONTAL);
+                  final Runnable redrawCars = new Runnable() {
+                      @Override public void run() {
+                          carRow.removeAllViews();
+                          for (int i = 0; i < CarSpec.ALL.length; i++) {
+                              final int idx = i;
+                              CarSpec cs = CarSpec.ALL[i];
+                              boolean act = (selectedCar == idx);
+                              TextView b = new TextView(MainActivity.this);
+                              b.setText(cs.name.split(" ")[0]);
+                              b.setTextSize(10);
+                              b.setSingleLine(true);
+                              b.setTypeface(null, Typeface.BOLD_ITALIC);
+                              b.setGravity(Gravity.CENTER);
+                              b.setTextColor(cs.darkText ? COL_DARK : Color.WHITE);
+                              GradientDrawable bg = new GradientDrawable();
+                              bg.setColor(cs.badgeColor);
+                              bg.setCornerRadius(dp(5));
+                              bg.setStroke(dp(act ? 3 : 1), act ? COL_LIME : COL_BORDER);
+                              b.setBackgroundDrawable(bg);
+                              b.setOnClickListener(new View.OnClickListener() {
+                                  @Override public void onClick(View v) {
+                                      selectedCar = idx;
+                                      renderer.previewCarId = idx;
+                                      run();
+                                      updateStatsBox();
+                                  }
+                              });
+                              LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(0, dp(32), 1f);
+                              if (i < CarSpec.ALL.length - 1) lp.rightMargin = dp(4);
+                              carRow.addView(b, lp);
+                          }
+                      }
+                  };
+                  redrawCars.run();
+                  box.addView(carRow);
+
+                  // Stats Card (Carbon + Lime/Amber bars like 66189_3.jpg!)
+                  statsBox = new LinearLayout(this);
+                  statsBox.setOrientation(LinearLayout.VERTICAL);
+                  statsBox.setBackgroundDrawable(carbonBox(COL_PANEL, COL_BORDER, 6));
+                  statsBox.setPadding(dp(8), dp(6), dp(8), dp(6));
+                  LinearLayout.LayoutParams sbLp = new LinearLayout.LayoutParams(
+                          ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+                  sbLp.topMargin = dp(5);
+                  box.addView(statsBox, sbLp);
+                  updateStatsBox();
+
+                  // 2. Tracks
+                  box.addView(makeLabel("TRACK (3 VARIANTS):"));
+                  final LinearLayout trackRow = new LinearLayout(this);
+                  trackRow.setOrientation(LinearLayout.HORIZONTAL);
+                  final Runnable redrawTracks = new Runnable() {
+                      @Override public void run() {
+                          trackRow.removeAllViews();
+                          for (int i = 0; i < 3; i++) {
+                              final int idx = i;
+                              TextView b = makeMotorsportChip(TrackData.TRACK_NAMES[i].split(" ")[1], selectedTrack == idx);
+                              b.setOnClickListener(new View.OnClickListener() {
+                                  @Override public void onClick(View v) { selectedTrack = idx; run(); }
+                              });
+                              LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(0, dp(30), 1f);
+                              if (i < 2) lp.rightMargin = dp(4);
+                              trackRow.addView(b, lp);
+                          }
+                      }
+                  };
+                  redrawTracks.run();
+                  box.addView(trackRow);
+
+                  // 3. Controls & Camera
+                  box.addView(makeLabel("CONTROLS & CAMERA:"));
+                  final LinearLayout ctrlRow = new LinearLayout(this);
+                  ctrlRow.setOrientation(LinearLayout.HORIZONTAL);
+                  final Runnable redrawCtrl = new Runnable() {
+                      @Override public void run() {
+                          ctrlRow.removeAllViews();
+                          for (int i = 0; i < 3; i++) {
+                              final int idx = i;
+                              TextView b = makeMotorsportChip(CTRL_NAMES[i], controlMode == idx);
+                              b.setOnClickListener(new View.OnClickListener() {
+                                  @Override public void onClick(View v) { controlMode = idx; applyControlMode(); run(); }
+                              });
+                              LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(0, dp(28), 1f);
+                              if (i < 2) lp.rightMargin = dp(4);
+                              ctrlRow.addView(b, lp);
+                          }
+                      }
+                  };
+                  redrawCtrl.run();
+                  box.addView(ctrlRow);
+
+                  final LinearLayout camRow = new LinearLayout(this);
+                  camRow.setOrientation(LinearLayout.HORIZONTAL);
+                  final Runnable redrawCam = new Runnable() {
+                      @Override public void run() {
+                          camRow.removeAllViews();
+                          for (int i = 0; i < 3; i++) {
+                              final int idx = i;
+                              TextView b = makeMotorsportChip(RaceRenderer.CAM_NAMES[i], renderer.cameraMode == idx);
+                              b.setOnClickListener(new View.OnClickListener() {
+                                  @Override public void onClick(View v) { renderer.cameraMode = idx; run(); }
+                              });
+                              LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(0, dp(28), 1f);
+                              if (i < 2) lp.rightMargin = dp(4);
+                              camRow.addView(b, lp);
+                          }
+                      }
+                  };
+                  redrawCam.run();
+                  LinearLayout.LayoutParams crLp = new LinearLayout.LayoutParams(
+                          ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+                  crLp.topMargin = dp(4);
+                  box.addView(camRow, crLp);
+
+                  leftPanel.addView(scroll, new LinearLayout.LayoutParams(
+                          ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
+
+                  int panelW = (int) (screenW * 0.50f);
+                  FrameLayout.LayoutParams lpLeft = new FrameLayout.LayoutParams(panelW, ViewGroup.LayoutParams.MATCH_PARENT);
+                  lpLeft.gravity = Gravity.LEFT;
+                  lpLeft.leftMargin = dp(8);
+                  lpLeft.topMargin = dp(8);
+                  lpLeft.bottomMargin = dp(8);
+                  overlay.addView(leftPanel, lpLeft);
+
+                  // Bottom-Right Play Dock (leaves top-right completely open for the 3D rotating car!)
+                  LinearLayout launchCol = new LinearLayout(this);
+                  launchCol.setOrientation(LinearLayout.VERTICAL);
+
+                  TextView soloBtn = makeActionBtn("▶  PLAY (VS BOTS)", COL_LIME, COL_DARK);
+                  soloBtn.setOnClickListener(new View.OnClickListener() {
+                      @Override public void onClick(View v) { netManager.stop(); startRace(0, false); }
+                  });
+                  LinearLayout.LayoutParams b1 = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(42));
+                  b1.bottomMargin = dp(5);
+                  launchCol.addView(soloBtn, b1);
+
+                  LinearLayout netRow = new LinearLayout(this);
+                  netRow.setOrientation(LinearLayout.HORIZONTAL);
+
+                  TextView hostBtn = makeActionBtn("HOST WI-FI", COL_YELLOW, COL_DARK);
+                  hostBtn.setOnClickListener(new View.OnClickListener() {
+                      @Override public void onClick(View v) {
+                          netManager.startHost(selectedTrack);
+                          netStatusTv.setText("IP: " + NetManager.getLocalIp());
+                          netStatusTv.setVisibility(View.VISIBLE);
+                          startRace(0, true);
+                          Toast.makeText(MainActivity.this, "IP: " + NetManager.getLocalIp(), Toast.LENGTH_LONG).show();
+                      }
+                  });
+                  LinearLayout.LayoutParams hLp = new LinearLayout.LayoutParams(0, dp(36), 1f);
+                  hLp.rightMargin = dp(5);
+                  netRow.addView(hostBtn, hLp);
+
+                  TextView joinBtn = makeActionBtn("JOIN IP", COL_PANEL, Color.WHITE);
+                  joinBtn.setOnClickListener(new View.OnClickListener() {
+                      @Override public void onClick(View v) { showJoinDialog(); }
+                  });
+                  netRow.addView(joinBtn, new LinearLayout.LayoutParams(0, dp(36), 1f));
+                  launchCol.addView(netRow);
+
+                  int rightW = (int) (screenW * 0.44f);
+                  FrameLayout.LayoutParams lpRight = new FrameLayout.LayoutParams(rightW, ViewGroup.LayoutParams.WRAP_CONTENT);
+                  lpRight.gravity = Gravity.BOTTOM | Gravity.RIGHT;
+                  lpRight.rightMargin = dp(10);
+                  lpRight.bottomMargin = dp(8);
+                  overlay.addView(launchCol, lpRight);
+
+                  return overlay;
+              }
+
+              private void updateStatsBox() {
+                  if (statsBox == null) return;
+                  statsBox.removeAllViews();
+                  CarSpec cs = CarSpec.get(selectedCar);
+
+                  TextView head = new TextView(this);
+                  head.setText(cs.name.toUpperCase() + "  •  " + cs.role);
+                  head.setTextColor(COL_YELLOW);
+                  head.setTextSize(11);
+                  head.setTypeface(null, Typeface.BOLD_ITALIC);
+                  head.setPadding(0, 0, 0, dp(3));
+                  statsBox.addView(head);
+
+                  addStatBar(statsBox, "TOP SPEED", cs.statSpeed, COL_LIME);
+                  addStatBar(statsBox, "ACCEL", cs.statAccel, COL_YELLOW);
+                  addStatBar(statsBox, "CONTROL", cs.statHandling, 0xFF38E8FF);
+                  addStatBar(statsBox, "RAM MASS", cs.statMass, 0xFFFF5C77);
+              }
+
+              private void addStatBar(LinearLayout parent, String label, int val, int color) {
+                  LinearLayout row = new LinearLayout(this);
+                  row.setOrientation(LinearLayout.HORIZONTAL);
+                  row.setGravity(Gravity.CENTER_VERTICAL);
+
+                  TextView lbl = new TextView(this);
+                  lbl.setText(label);
+                  lbl.setTextColor(0xFFCBD5E1);
+                  lbl.setTextSize(9);
+                  lbl.setTypeface(null, Typeface.BOLD_ITALIC);
+                  row.addView(lbl, new LinearLayout.LayoutParams(dp(64), ViewGroup.LayoutParams.WRAP_CONTENT));
+
+                  LinearLayout track = new LinearLayout(this);
+                  track.setOrientation(LinearLayout.HORIZONTAL);
+                  track.setWeightSum(100f);
+                  GradientDrawable tBg = new GradientDrawable();
+                  tBg.setColor(0xFF111317);
+                  tBg.setCornerRadius(dp(2));
+                  track.setBackgroundDrawable(tBg);
+
+                  View fill = new View(this);
+                  GradientDrawable fBg = new GradientDrawable();
+                  fBg.setColor(color);
+                  fBg.setCornerRadius(dp(2));
+                  fill.setBackgroundDrawable(fBg);
+                  track.addView(fill, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, val));
+                  row.addView(track, new LinearLayout.LayoutParams(0, dp(6), 1f));
+
+                  TextView num = new TextView(this);
+                  num.setText(String.valueOf(val));
+                  num.setTextColor(Color.WHITE);
+                  num.setTextSize(9);
+                  num.setTypeface(null, Typeface.BOLD);
+                  num.setGravity(Gravity.RIGHT);
+                  row.addView(num, new LinearLayout.LayoutParams(dp(22), ViewGroup.LayoutParams.WRAP_CONTENT));
+
+                  LinearLayout.LayoutParams rLp = new LinearLayout.LayoutParams(
+                          ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+                  rLp.bottomMargin = dp(2);
+                  parent.addView(row, rLp);
+              }
+
+              // === RESPONSIVE MOTORSPORT HUD (SCALES CLEANLY ON ANDROID 4.2.2 & MODERN SCREENS!) ===
+              private FrameLayout buildRaceHud() {
+                  FrameLayout hud = new FrameLayout(this);
+                  int gaugeSize = Math.min(dp(116), (int) (screenH * 0.31f));
+                  int wheelSize = Math.min(dp(140), (int) (screenH * 0.40f));
+                  int iconSize = Math.min(dp(38), (int) (screenH * 0.11f));
+
+                  // TOP-LEFT: Circular Radar MiniMap
+                  miniMap = new MiniMapView(this);
+                  miniMap.setRenderer(renderer);
+                  FrameLayout.LayoutParams mmLp = new FrameLayout.LayoutParams(gaugeSize, gaugeSize);
+                  mmLp.gravity = Gravity.TOP | Gravity.LEFT;
+                  mmLp.leftMargin = dp(8);
+                  mmLp.topMargin = dp(8);
+                  hud.addView(miniMap, mmLp);
+
+                  // Tactical Square Motorsport Buttons next to MiniMap (PAUSE, CAM, CTRL)
+                  LinearLayout topLeftIcons = new LinearLayout(this);
+                  topLeftIcons.setOrientation(LinearLayout.VERTICAL);
+
+                  TextView pauseBtn = makeSquareIcon("❚❚", COL_YELLOW);
+                  pauseBtn.setOnClickListener(new View.OnClickListener() {
+                      @Override public void onClick(View v) { showPauseDialog(); }
+                  });
+                  TextView camBtn = makeSquareIcon("📷", Color.WHITE);
+                  camBtn.setOnClickListener(new View.OnClickListener() {
+                      @Override public void onClick(View v) {
+                          renderer.cameraMode = (renderer.cameraMode + 1) % 3;
+                          Toast.makeText(MainActivity.this, RaceRenderer.CAM_NAMES[renderer.cameraMode], Toast.LENGTH_SHORT).show();
+                      }
+                  });
+                  TextView ctrlBtn = makeSquareIcon("◎", COL_LIME);
+                  ctrlBtn.setOnClickListener(new View.OnClickListener() {
+                      @Override public void onClick(View v) {
+                          controlMode = (controlMode + 1) % 3;
+                          applyControlMode();
+                          Toast.makeText(MainActivity.this, CTRL_NAMES[controlMode], Toast.LENGTH_SHORT).show();
+                      }
+                  });
+
+                  LinearLayout.LayoutParams icLp = new LinearLayout.LayoutParams(iconSize, iconSize);
+                  icLp.bottomMargin = dp(4);
+                  topLeftIcons.addView(pauseBtn, icLp);
+                  topLeftIcons.addView(camBtn, icLp);
+                  topLeftIcons.addView(ctrlBtn, new LinearLayout.LayoutParams(iconSize, iconSize));
+
+                  FrameLayout.LayoutParams tliLp = new FrameLayout.LayoutParams(
+                          ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+                  tliLp.gravity = Gravity.TOP | Gravity.LEFT;
+                  tliLp.leftMargin = gaugeSize + dp(14);
+                  tliLp.topMargin = dp(8);
+                  hud.addView(topLeftIcons, tliLp);
+
+                  // TOP-CENTER: Carbon Position & Lap Banner (1ST | LAP 1/3)
+                  LinearLayout topCenter = new LinearLayout(this);
+                  topCenter.setOrientation(LinearLayout.HORIZONTAL);
+                  topCenter.setGravity(Gravity.CENTER);
+
+                  placeTv = makeHudChip("1ST", COL_LIME);
+                  lapTv = makeHudChip("LAP 1/3", Color.WHITE);
+                  netStatusTv = makeHudChip("", COL_YELLOW);
+                  netStatusTv.setVisibility(View.GONE);
+
+                  LinearLayout.LayoutParams cp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, dp(32));
+                  cp.rightMargin = dp(6);
+                  topCenter.addView(placeTv, cp);
+                  topCenter.addView(lapTv, cp);
+                  topCenter.addView(netStatusTv, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, dp(32)));
+
+                  FrameLayout.LayoutParams tcLp = new FrameLayout.LayoutParams(
+                          ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+                  tcLp.gravity = Gravity.TOP | Gravity.CENTER_HORIZONTAL;
+                  tcLp.topMargin = dp(8);
+                  hud.addView(topCenter, tcLp);
+
+                  // TOP-RIGHT: Carbon & Lime Speedometer
+                  speedoView = new SpeedometerView(this);
+                  FrameLayout.LayoutParams spLp = new FrameLayout.LayoutParams(gaugeSize, gaugeSize);
+                  spLp.gravity = Gravity.TOP | Gravity.RIGHT;
+                  spLp.rightMargin = dp(8);
+                  spLp.topMargin = dp(8);
+                  hud.addView(speedoView, spLp);
+
+                  // BOTTOM-LEFT: Wheel / Touch Arrows / Tilt Hint
+                  wheelView = new SteeringWheelView(this);
+                  wheelView.setListener(new SteeringWheelView.Listener() {
+                      @Override public void onSteer(float value) {
+                          if (controlMode == CTRL_WHEEL) renderer.steerInput = value;
+                      }
+                  });
+                  FrameLayout.LayoutParams whLp = new FrameLayout.LayoutParams(wheelSize, wheelSize);
+                  whLp.gravity = Gravity.BOTTOM | Gravity.LEFT;
+                  whLp.leftMargin = dp(10);
+                  whLp.bottomMargin = dp(8);
+                  hud.addView(wheelView, whLp);
+
+                  arrowSteerRow = new LinearLayout(this);
+                  arrowSteerRow.setOrientation(LinearLayout.HORIZONTAL);
+                  int arrowW = Math.min(dp(74), (int) (screenW * 0.12f));
+                  int arrowH = Math.min(dp(66), (int) (screenH * 0.20f));
+                  TextView bLeft = makeGlassPedal("◀", COL_CARBON, Color.WHITE);
+                  bindArrow(bLeft, true);
+                  TextView bRight = makeGlassPedal("▶", COL_CARBON, Color.WHITE);
+                  bindArrow(bRight, false);
+                  LinearLayout.LayoutParams a1 = new LinearLayout.LayoutParams(arrowW, arrowH);
+                  a1.rightMargin = dp(8);
+                  arrowSteerRow.addView(bLeft, a1);
+                  arrowSteerRow.addView(bRight, new LinearLayout.LayoutParams(arrowW, arrowH));
+                  FrameLayout.LayoutParams arLp = new FrameLayout.LayoutParams(
+                          ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+                  arLp.gravity = Gravity.BOTTOM | Gravity.LEFT;
+                  arLp.leftMargin = dp(10);
+                  arLp.bottomMargin = dp(10);
+                  hud.addView(arrowSteerRow, arLp);
+
+                  gyroHintTv = makeHudChip("TILT PHONE TO STEER", COL_LIME);
+                  FrameLayout.LayoutParams gyLp = new FrameLayout.LayoutParams(
+                          ViewGroup.LayoutParams.WRAP_CONTENT, dp(32));
+                  gyLp.gravity = Gravity.BOTTOM | Gravity.LEFT;
+                  gyLp.leftMargin = dp(10);
+                  gyLp.bottomMargin = dp(14);
+                  hud.addView(gyroHintTv, gyLp);
+
+                  // BOTTOM-RIGHT: Responsive Racing Pedals
+                  LinearLayout pedalRow = new LinearLayout(this);
+                  pedalRow.setOrientation(LinearLayout.HORIZONTAL);
+                  pedalRow.setGravity(Gravity.BOTTOM);
+
+                  int pedW = Math.min(dp(64), (int) (screenW * 0.10f));
+                  int pedH = Math.min(dp(76), (int) (screenH * 0.24f));
+                  int gasH = Math.min(dp(102), (int) (screenH * 0.32f));
+
+                  TextView btnBrake = makeGlassPedal("BRAKE", 0xBCC9283E, Color.WHITE);
+                  bindPedal(btnBrake, 0);
+                  TextView btnBoost = makeGlassPedal("NOS", 0xBC2563EB, Color.WHITE);
+                  bindPedal(btnBoost, 2);
+                  TextView btnGas = makeGlassPedal("GAS", 0xCC84CC16, COL_DARK);
+                  bindPedal(btnGas, 1);
+
+                  LinearLayout.LayoutParams p1 = new LinearLayout.LayoutParams(pedW, pedH);
+                  p1.rightMargin = dp(6);
+                  pedalRow.addView(btnBrake, p1);
+                  LinearLayout.LayoutParams p2 = new LinearLayout.LayoutParams(pedW, pedH);
+                  p2.rightMargin = dp(6);
+                  pedalRow.addView(btnBoost, p2);
+                  pedalRow.addView(btnGas, new LinearLayout.LayoutParams(pedW + dp(6), gasH));
+
+                  FrameLayout.LayoutParams prLp = new FrameLayout.LayoutParams(
+                          ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+                  prLp.gravity = Gravity.BOTTOM | Gravity.RIGHT;
+                  prLp.rightMargin = dp(10);
+                  prLp.bottomMargin = dp(8);
+                  hud.addView(pedalRow, prLp);
+
+                  return hud;
+              }
+
+              // === CUSTOM THEMED PAUSE DIALOG (LIKE 66189_3.jpg!) ===
+              private void showPauseDialog() {
+                  renderer.paused = true;
+                  final Dialog dlg = makeThemedDialog();
+                  LinearLayout card = new LinearLayout(this);
+                  card.setOrientation(LinearLayout.VERTICAL);
+                  card.setBackgroundDrawable(carbonBox(0xF51C1F24, COL_LIME, 10));
+                  card.setPadding(dp(16), dp(14), dp(16), dp(14));
+
+                  TextView t = new TextView(this);
+                  t.setText("❚❚  PAUSE");
+                  t.setTextColor(COL_YELLOW);
+                  t.setTextSize(18);
+                  t.setTypeface(null, Typeface.BOLD_ITALIC);
+                  t.setGravity(Gravity.CENTER);
+                  t.setPadding(0, 0, 0, dp(10));
+                  card.addView(t);
+
+                  LinearLayout row = new LinearLayout(this);
+                  row.setOrientation(LinearLayout.HORIZONTAL);
+
+                  TextView bRes = makeActionBtn("▶ RESUME", COL_LIME, COL_DARK);
+                  bRes.setOnClickListener(new View.OnClickListener() {
+                      @Override public void onClick(View v) { renderer.paused = false; dlg.dismiss(); }
+                  });
+                  TextView bRst = makeActionBtn("↻ RESTART", COL_YELLOW, COL_DARK);
+                  bRst.setOnClickListener(new View.OnClickListener() {
+                      @Override public void onClick(View v) {
+                          dlg.dismiss();
+                          startRace(renderer.localId, renderer.isMultiplayer);
+                      }
+                  });
+                  TextView bGar = makeActionBtn("GARAGE", COL_PANEL, Color.WHITE);
+                  bGar.setOnClickListener(new View.OnClickListener() {
+                      @Override public void onClick(View v) { dlg.dismiss(); returnToLobby(); }
+                  });
+
+                  LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(0, dp(42), 1f);
+                  lp.rightMargin = dp(6);
+                  row.addView(bRes, lp);
+                  row.addView(bRst, lp);
+                  row.addView(bGar, new LinearLayout.LayoutParams(0, dp(42), 1f));
+                  card.addView(row);
+
+                  showDialogCentered(dlg, card, 0.70f);
+              }
+
+              // === CUSTOM THEMED FINISH LEADERBOARD DIALOG (LIKE 66189_3.jpg!) ===
+              private void showFinishDialog(int place, String[] standings) {
+                  renderer.paused = true;
+                  final Dialog dlg = makeThemedDialog();
+                  LinearLayout card = new LinearLayout(this);
+                  card.setOrientation(LinearLayout.VERTICAL);
+                  card.setBackgroundDrawable(carbonBox(0xF51C1F24, COL_YELLOW, 10));
+                  card.setPadding(dp(16), dp(14), dp(16), dp(14));
+
+                  String stars = (place == 1) ? "★★★" : (place == 2 ? "★★☆" : "★☆☆");
+                  TextView t = new TextView(this);
+                  t.setText("🏁 FINISH  —  " + ordinalPlace(place) + "   " + stars);
+                  t.setTextColor(place == 1 ? COL_LIME : COL_YELLOW);
+                  t.setTextSize(18);
+                  t.setTypeface(null, Typeface.BOLD_ITALIC);
+                  t.setGravity(Gravity.CENTER);
+                  t.setPadding(0, 0, 0, dp(8));
+                  card.addView(t);
+
+                  for (String line : standings) {
+                      TextView rowTv = new TextView(this);
+                      rowTv.setText(line);
+                      rowTv.setTextColor(line.contains("ТЫ") ? COL_LIME : Color.WHITE);
+                      rowTv.setTextSize(12);
+                      rowTv.setTypeface(null, Typeface.BOLD);
+                      rowTv.setBackgroundDrawable(carbonBox(COL_PANEL, COL_BORDER, 4));
+                      rowTv.setPadding(dp(10), dp(5), dp(10), dp(5));
+                      LinearLayout.LayoutParams rLp = new LinearLayout.LayoutParams(
+                              ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+                      rLp.bottomMargin = dp(4);
+                      card.addView(rowTv, rLp);
+                  }
+
+                  LinearLayout btnRow = new LinearLayout(this);
+                  btnRow.setOrientation(LinearLayout.HORIZONTAL);
+                  LinearLayout.LayoutParams brLp = new LinearLayout.LayoutParams(
+                          ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+                  brLp.topMargin = dp(8);
+
+                  TextView again = makeActionBtn("↻ PLAY AGAIN", COL_LIME, COL_DARK);
+                  again.setOnClickListener(new View.OnClickListener() {
+                      @Override public void onClick(View v) {
+                          dlg.dismiss();
+                          startRace(renderer.localId, renderer.isMultiplayer);
+                      }
+                  });
+                  TextView gar = makeActionBtn("GARAGE", COL_PANEL, Color.WHITE);
+                  gar.setOnClickListener(new View.OnClickListener() {
+                      @Override public void onClick(View v) { dlg.dismiss(); returnToLobby(); }
+                  });
+
+                  LinearLayout.LayoutParams b1 = new LinearLayout.LayoutParams(0, dp(42), 1f);
+                  b1.rightMargin = dp(8);
+                  btnRow.addView(again, b1);
+                  btnRow.addView(gar, new LinearLayout.LayoutParams(0, dp(42), 1f));
+                  card.addView(btnRow, brLp);
+
+                  showDialogCentered(dlg, card, 0.72f);
+              }
+
+              private void showJoinDialog() {
+                  final Dialog dlg = makeThemedDialog();
+                  LinearLayout card = new LinearLayout(this);
+                  card.setOrientation(LinearLayout.VERTICAL);
+                  card.setBackgroundDrawable(carbonBox(0xF51C1F24, COL_LIME, 10));
+                  card.setPadding(dp(16), dp(14), dp(16), dp(14));
+
+                  TextView t = new TextView(this);
+                  t.setText("JOIN WI-FI ROOM");
+                  t.setTextColor(COL_LIME);
+                  t.setTextSize(15);
+                  t.setTypeface(null, Typeface.BOLD_ITALIC);
+                  card.addView(t);
+
+                  final EditText ipIn = new EditText(this);
+                  ipIn.setHint("IP хоста (напр. 192.168.43.1)");
+                  ipIn.setHintTextColor(0xFF94A3B8);
+                  ipIn.setTextColor(Color.WHITE);
+                  ipIn.setBackgroundDrawable(carbonBox(COL_PANEL, COL_BORDER, 6));
+                  ipIn.setPadding(dp(10), dp(8), dp(10), dp(8));
+                  LinearLayout.LayoutParams iLp = new LinearLayout.LayoutParams(
+                          ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+                  iLp.topMargin = dp(8);
+                  iLp.bottomMargin = dp(10);
+                  card.addView(ipIn, iLp);
+
+                  TextView go = makeActionBtn("CONNECT", COL_LIME, COL_DARK);
+                  go.setOnClickListener(new View.OnClickListener() {
+                      @Override public void onClick(View v) {
+                          String ip = ipIn.getText().toString().trim();
+                          if (ip.length() > 0) {
+                              dlg.dismiss();
+                              netManager.joinHost(ip);
+                          }
+                      }
+                  });
+                  card.addView(go, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(42)));
+                  showDialogCentered(dlg, card, 0.65f);
+              }
+
+              private void applyControlMode() {
+                  renderer.steerInput = 0f;
+                  arrowLeftDown = false;
+                  arrowRightDown = false;
+                  if (wheelView != null) wheelView.setVisibility(controlMode == CTRL_WHEEL ? View.VISIBLE : View.GONE);
+                  if (arrowSteerRow != null) arrowSteerRow.setVisibility(controlMode == CTRL_ARROWS ? View.VISIBLE : View.GONE);
+                  if (gyroHintTv != null) gyroHintTv.setVisibility(controlMode == CTRL_GYRO ? View.VISIBLE : View.GONE);
+              }
+
+              private void bindArrow(View v, final boolean isLeft) {
+                  v.setOnTouchListener(new View.OnTouchListener() {
+                      @Override public boolean onTouch(View view, MotionEvent ev) {
+                          boolean down = (ev.getAction() == MotionEvent.ACTION_DOWN || ev.getAction() == MotionEvent.ACTION_MOVE);
+                          if (ev.getAction() == MotionEvent.ACTION_UP || ev.getAction() == MotionEvent.ACTION_CANCEL) down = false;
+                          if (isLeft) arrowLeftDown = down; else arrowRightDown = down;
+                          if (controlMode == CTRL_ARROWS) {
+                              renderer.steerInput = (arrowLeftDown ? 1f : 0f) + (arrowRightDown ? -1f : 0f);
+                          }
+                          view.setAlpha(down ? 0.6f : 1.0f);
+                          return true;
+                      }
+                  });
+              }
+
+              private void bindPedal(View v, final int type) {
+                  v.setOnTouchListener(new View.OnTouchListener() {
+                      @Override public boolean onTouch(View view, MotionEvent ev) {
+                          boolean down = (ev.getAction() == MotionEvent.ACTION_DOWN || ev.getAction() == MotionEvent.ACTION_MOVE);
+                          if (ev.getAction() == MotionEvent.ACTION_UP || ev.getAction() == MotionEvent.ACTION_CANCEL) down = false;
+                          if (type == 0) renderer.inpBrake = down;
+                          else if (type == 1) renderer.inpGas = down;
+                          else if (type == 2) renderer.inpBoost = down;
+                          view.setAlpha(down ? 0.6f : 1.0f);
+                          return true;
+                      }
+                  });
+              }
+
+              @Override
+              public void onSensorChanged(SensorEvent event) {
+                  if (controlMode == CTRL_GYRO && renderer.raceActive && !renderer.paused && event.sensor.getType() == Sensor.TYPE_ACCELEROMETER) {
+                      float tilt = -event.values[1] / 5.2f;
+                      if (Math.abs(tilt) < 0.08f) tilt = 0f;
+                      renderer.steerInput = Math.max(-1f, Math.min(1f, tilt));
+                  }
+              }
+
+              @Override public void onAccuracyChanged(Sensor sensor, int accuracy) {}
+
+              private void startRace(int assignedId, boolean multiplayer) {
+                  renderer.setupRace(selectedTrack, selectedCar, assignedId, multiplayer);
+                  lobbyOverlay.setVisibility(View.GONE);
+                  hudOverlay.setVisibility(View.VISIBLE);
+                  if (!multiplayer) netStatusTv.setVisibility(View.GONE);
+                  applyControlMode();
+              }
+
+              private void returnToLobby() {
+                  renderer.raceActive = false;
+                  renderer.paused = false;
+                  renderer.previewCarId = selectedCar;
+                  netManager.stop();
+                  hudOverlay.setVisibility(View.GONE);
+                  lobbyOverlay.setVisibility(View.VISIBLE);
+              }
+
+              private Dialog makeThemedDialog() {
+                  Dialog d = new Dialog(this);
+                  d.requestWindowFeature(Window.FEATURE_NO_TITLE);
+                  if (d.getWindow() != null) d.getWindow().setBackgroundDrawable(new ColorDrawable(Color.TRANSPARENT));
+                  return d;
+              }
+
+              private void showDialogCentered(Dialog d, View v, float widthFrac) {
+                  d.setContentView(v);
+                  if (d.getWindow() != null) {
+                      d.getWindow().setLayout((int) (screenW * widthFrac), ViewGroup.LayoutParams.WRAP_CONTENT);
+                  }
+                  d.show();
+              }
+
+              private TextView makeLabel(String s) {
+                  TextView tv = new TextView(this);
+                  tv.setText(s);
+                  tv.setTextColor(0xFF9CA3AF);
+                  tv.setTextSize(9);
+                  tv.setTypeface(null, Typeface.BOLD_ITALIC);
+                  tv.setPadding(0, dp(5), 0, dp(2));
+                  return tv;
+              }
+
+              private TextView makeMotorsportChip(String text, boolean active) {
+                  TextView tv = new TextView(this);
+                  tv.setText(text);
+                  tv.setTextSize(10);
+                  tv.setSingleLine(true);
+                  tv.setTypeface(null, Typeface.BOLD_ITALIC);
+                  tv.setGravity(Gravity.CENTER);
+                  tv.setTextColor(active ? COL_DARK : Color.WHITE);
+                  tv.setBackgroundDrawable(carbonBox(active ? COL_LIME : COL_PANEL, active ? Color.WHITE : COL_BORDER, 5));
+                  return tv;
+              }
+
+              private TextView makeActionBtn(String text, int bgCol, int txtCol) {
+                  TextView tv = new TextView(this);
+                  tv.setText(text);
+                  tv.setTextColor(txtCol);
+                  tv.setTextSize(12);
+                  tv.setTypeface(null, Typeface.BOLD_ITALIC);
+                  tv.setGravity(Gravity.CENTER);
+                  tv.setBackgroundDrawable(carbonBox(bgCol, COL_BORDER, 6));
+                  return tv;
+              }
+
+              private TextView makeHudChip(String text, int txtCol) {
+                  TextView tv = new TextView(this);
+                  tv.setText(text);
+                  tv.setTextColor(txtCol);
+                  tv.setTextSize(12);
+                  tv.setTypeface(null, Typeface.BOLD_ITALIC);
+                  tv.setGravity(Gravity.CENTER);
+                  tv.setBackgroundDrawable(carbonBox(COL_CARBON, COL_BORDER, 6));
+                  tv.setPadding(dp(10), 0, dp(10), 0);
+                  return tv;
+              }
+
+              private TextView makeSquareIcon(String icon, int txtCol) {
+                  TextView tv = new TextView(this);
+                  tv.setText(icon);
+                  tv.setTextColor(txtCol);
+                  tv.setTextSize(14);
+                  tv.setGravity(Gravity.CENTER);
+                  tv.setBackgroundDrawable(carbonBox(COL_CARBON, COL_BORDER, 6));
+                  return tv;
+              }
+
+              private TextView makeGlassPedal(String text, int bgCol, int txtCol) {
+                  TextView tv = new TextView(this);
+                  tv.setText(text);
+                  tv.setTextColor(txtCol);
+                  tv.setTextSize(13);
+                  tv.setTypeface(null, Typeface.BOLD_ITALIC);
+                  tv.setGravity(Gravity.CENTER);
+                  tv.setBackgroundDrawable(carbonBox(bgCol, 0xAAFFFFFF, 8));
+                  return tv;
+              }
+
+              private GradientDrawable carbonBox(int fill, int stroke, int radDp) {
+                  GradientDrawable g = new GradientDrawable();
+                  g.setColor(fill);
+                  g.setCornerRadius(dp(radDp));
+                  g.setStroke(dp(1), stroke);
+                  return g;
+              }
+
+              @Override
+              protected void onResume() {
+                  super.onResume();
+                  glView.onResume();
+                  if (sensorManager != null && accelSensor != null) {
+                      sensorManager.registerListener(this, accelSensor, SensorManager.SENSOR_DELAY_GAME);
+                  }
+              }
+
+              @Override
+              protected void onPause() {
+                  if (sensorManager != null) sensorManager.unregisterListener(this);
+                  glView.onPause();
+                  super.onPause();
+              }
+
+              @Override protected void onDestroy() { netManager.stop(); super.onDestroy(); }
+
+              private int dp(int v) { return (int) (v * getResources().getDisplayMetrics().density); }
+          }
+          EOF
+
+      - name: Build Debug APK
+        run: gradle assembleDebug
+
+      - name: Upload APK
+        uses: actions/upload-artifact@v4
+        with:
+          name: LowPoly-3D-Racers-v4-Pro-APK
+          path: app/build/outputs/apk/debug/app-debug.apk
